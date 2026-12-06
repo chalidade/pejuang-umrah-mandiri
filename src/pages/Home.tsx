@@ -6,6 +6,7 @@ import { daysUntil, jutaan, tanggal } from '../lib/format'
 import { toIdr, useStepList, useTrip } from '../lib/hooks'
 import InstallCard from '../components/InstallCard'
 import { FotoProfil } from '../components/FotoProfil'
+import { useGrup } from '../lib/grup'
 
 const SHORTCUTS = [
   { to: '/ibadah', label: 'Panduan', icon: 'M4 5.500C7 4 10 4.500 12 6c2-1.500 5-2 8-.5V19c-3-1.500-6-1-8 .5-2-1.500-5-2-8-.5zM12 6v13.500' },
@@ -27,6 +28,7 @@ function Skyline() {
 }
 
 export default function Home() {
+  const { grup, baru } = useGrup()
   const trip = useTrip()
   const steps = useStepList()
   const deposits = useLiveQuery(() => db.deposits.filter((d) => !d.deleted).toArray(), []) ?? []
@@ -47,9 +49,20 @@ export default function Home() {
           <p className="text-[0.85rem] text-redup">Calon tamu Allah</p>
           <p className="font-display truncate text-[1.2rem] font-bold">{trip.nickname?.trim() || trip.name}</p>
         </div>
+        <span className="flex shrink-0 items-center gap-2">
+        {grup && (
+          <Link to="/bareng/aktivitas" aria-label={baru ? `${baru} perubahan baru dari pasangan` : 'Aktivitas umroh bareng'} className="relative grid h-11 w-11 place-items-center rounded-full bg-nabawi-muda text-tinta">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" />
+              <path d="M10 20a2.2 2.2 0 004 0" />
+            </svg>
+            {baru > 0 && <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-bata px-1 text-[0.7rem] font-bold text-white ring-2 ring-white">{baru > 9 ? '9+' : baru}</span>}
+          </Link>
+        )}
         <Link to="/pengaturan" aria-label="Profil dan pengaturan" className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-nabawi-muda text-tinta ring-2 ring-white">
           <FotoProfil />
         </Link>
+        </span>
       </header>
 
       <section className="relative h-[236px] overflow-hidden rounded-[28px] bg-nabawi px-5 pt-[18px] text-white">
@@ -164,7 +177,7 @@ export default function Home() {
         </span>
         <span className="min-w-0">
           <span className="block text-[0.95rem] font-bold">Umroh bareng partner</span>
-          <span className="block text-xs text-redup">Samakan checklist, tabungan, dan pengeluaran.</span>
+          <span className="block text-xs text-redup">{grup ? `Tersinkron otomatis dengan ${Math.max(0, grup.anggota.length - 1)} orang` : 'Data kamu dan pasangan otomatis sama.'}</span>
         </span>
         <svg className="ml-auto shrink-0 text-[#93a0b8]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M9 6l6 6-6 6" />

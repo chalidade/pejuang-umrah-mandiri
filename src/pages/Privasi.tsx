@@ -1,7 +1,7 @@
 // Kebijakan privasi. Bisa dibuka tanpa melewati perkenalan (dipakai Google Login dan Play Store).
 import { PageHeader } from '../components/ui'
 
-const DIPERBARUI = '25 November 2026'
+const DIPERBARUI = '6 Desember 2026'
 const KONTAK = 'chalidade@gmail.com'
 
 function Bagian({ judul, children }: { judul: string; children: React.ReactNode }) {
@@ -35,7 +35,9 @@ export default function Privasi() {
         </Bagian>
 
         <Bagian judul="Umroh bareng">
-          <p>Fitur ini membuat kode berisi data perjalanan yang kamu kirim sendiri lewat WhatsApp atau aplikasi lain. Kode tidak melewati server kami. Info medis dan kontak darurat tidak ikut di kode itu.</p>
+          <p>Kalau kamu dan pasangan masuk dengan Google dan memakai kunci Pro yang sama, data perjalanan kalian (tanpa info medis dan kontak darurat) disimpan di server kami supaya otomatis sama di HP kalian. Server juga mencatat riwayat perubahan beserta nama dan foto profil Google anggota, yang bisa dilihat semua anggota grup.</p>
+          <p>Kamu bisa berhenti kapan saja lewat <b>Umroh bareng → Berhenti sinkron di HP ini</b>. Kalau semua anggota berhenti, data grup di server dihapus.</p>
+          <p>Cara manual lewat WhatsApp tetap tersedia: kodenya kamu kirim sendiri dan tidak melewati server kami.</p>
         </Bagian>
 
         <Bagian judul="Layanan pihak lain">

@@ -15,6 +15,14 @@
 //   GET    /cadangan                       -> {data, diperbarui}    (header Authorization: Bearer <sesi>)
 //   PUT    /cadangan {data, diperbarui}    -> {ok}
 //   DELETE /akun                           hapus akun + cadangan
+// Umroh bareng (grup, sinkron otomatis antar anggota; butuh sesi Google)
+//   Satu kunci lisensi Pro = satu grup. Setiap akun yang login dan memakai kunci itu otomatis satu grup.
+//   GET    /grup                           grup saya + anggota
+//   POST   /grup {kunci, nama, foto}       masuk grup milik kunci ini (dibuat kalau belum ada)
+//   DELETE /grup/saya                      keluar dari grup (berhenti sinkron)
+//   POST   /grup/kirim {perubahan[], awal} kirim catatan yang berubah
+//   GET    /grup/tarik?sejak=N             catatan yang berubah sesudah urutan N
+//   GET    /grup/riwayat?sebelum=N         riwayat perubahan (terbaru dulu)
 //
 // Token = base64url(JSON payload) + "." + base64url(tanda tangan). Aplikasi memeriksanya tanpa internet.
 
@@ -23,6 +31,10 @@ const ASAL = ['https://pejuangumrah.my.id', 'https://www.pejuangumrah.my.id', 'h
 const HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // tanpa 0/O, 1/I agar tidak salah ketik
 
 const SESI_HARI = 365
+const MAKS_ANGGOTA = 6
+const MAKS_KIRIM = 300
+const MAKS_REKAMAN = 20_000 // karakter per catatan
+const TABEL_GRUP = ['trip', 'steps', 'checklist', 'expenses', 'deposits', 'costs', 'categories']
 const MAKS_CADANGAN = 1_000_000 // karakter
 const SKEMA = [
   `CREATE TABLE IF NOT EXISTS lisensi (kunci TEXT PRIMARY KEY, nama TEXT NOT NULL, kontak TEXT, catatan TEXT, dibuat INTEGER NOT NULL, dicabut INTEGER, alasan TEXT)`,
@@ -30,6 +42,14 @@ const SKEMA = [
   `CREATE TABLE IF NOT EXISTS pengaturan (nama TEXT PRIMARY KEY, nilai TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS akun (sub TEXT PRIMARY KEY, email TEXT, nama TEXT, dibuat INTEGER NOT NULL, terakhir INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cadangan (sub TEXT PRIMARY KEY, data TEXT NOT NULL, diperbarui INTEGER NOT NULL, ukuran INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS grup (id TEXT PRIMARY KEY, kode TEXT UNIQUE NOT NULL, kunci TEXT, dibuat INTEGER NOT NULL, oleh TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS anggota (grup TEXT NOT NULL, sub TEXT NOT NULL, nama TEXT, foto TEXT, bergabung INTEGER NOT NULL, PRIMARY KEY (grup, sub))`,
+  `CREATE INDEX IF NOT EXISTS anggota_sub ON anggota (sub)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS grup_kunci ON grup (kunci)`,
+  `CREATE TABLE IF NOT EXISTS riwayat (seq INTEGER PRIMARY KEY AUTOINCREMENT, grup TEXT NOT NULL, oleh TEXT NOT NULL, tabel TEXT, uid TEXT, aksi TEXT NOT NULL, ringkas TEXT NOT NULL, waktu INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS riwayat_grup ON riwayat (grup, seq)`,
+  `CREATE TABLE IF NOT EXISTS rekaman (grup TEXT NOT NULL, tabel TEXT NOT NULL, uid TEXT NOT NULL, data TEXT NOT NULL, diperbarui INTEGER NOT NULL, seq INTEGER NOT NULL, oleh TEXT NOT NULL, PRIMARY KEY (grup, tabel, uid))`,
+  `CREATE INDEX IF NOT EXISTS rekaman_seq ON rekaman (grup, seq)`,
 ]
 let siap = null
 
@@ -146,6 +166,129 @@ async function baca(req) {
   try { return await req.json() } catch { return {} }
 }
 
+// ── Umroh bareng ─────────────────────────────────────────────────────────
+const kodeBaru = () => [...crypto.getRandomValues(new Uint8Array(6))].map((x) => HURUF[x % HURUF.length]).join('')
+const rapikanKode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').slice(0, 6)
+
+async function grupSaya(env, sub) {
+  const a = await env.DB.prepare('SELECT grup FROM anggota WHERE sub = ? ORDER BY bergabung DESC LIMIT 1').bind(sub).first()
+  if (!a) return null
+  return env.DB.prepare('SELECT * FROM grup WHERE id = ?').bind(a.grup).first()
+}
+
+async function infoGrup(env, g, saya) {
+  const { results } = await env.DB.prepare('SELECT sub, nama, foto, bergabung FROM anggota WHERE grup = ? ORDER BY bergabung').bind(g.id).all()
+  const akhir = await env.DB.prepare('SELECT MAX(seq) AS m FROM riwayat WHERE grup = ?').bind(g.id).first()
+  return { id: g.id, kode: g.kode, oleh: g.oleh, anggota: results, maksAnggota: MAKS_ANGGOTA, seq: akhir?.m ?? 0, saya }
+}
+
+async function masukGrup(env, g, sesi, b) {
+  // satu akun hanya di satu grup
+  await env.DB.prepare('DELETE FROM anggota WHERE sub = ? AND grup != ?').bind(sesi.s, g.id).run()
+  await env.DB.prepare(
+    `INSERT INTO anggota (grup, sub, nama, foto, bergabung) VALUES (?1, ?2, ?3, ?4, ?5)
+     ON CONFLICT (grup, sub) DO UPDATE SET nama = ?3, foto = ?4`,
+  ).bind(g.id, sesi.s, String(b.nama ?? '').slice(0, 60) || sesi.e || 'Anggota', String(b.foto ?? '').startsWith('https://') ? String(b.foto).slice(0, 500) : null, Date.now()).run()
+}
+
+async function grup(req, env, p, sesi, url) {
+  if (p === '/grup' && req.method === 'GET') {
+    const g = await grupSaya(env, sesi.s)
+    return json(req, { grup: g ? await infoGrup(env, g, sesi.s) : null })
+  }
+
+  if (p === '/grup' && req.method === 'POST') {
+    const b = await baca(req)
+    const kunci = formatKunci(rapikanKunci(b.kunci))
+    const lis = await env.DB.prepare('SELECT dicabut FROM lisensi WHERE kunci = ?').bind(kunci).first()
+    if (!lis || lis.dicabut) return gagal(req, 'Umroh bareng butuh kunci Pro yang aktif.', 403)
+    let g = await env.DB.prepare('SELECT * FROM grup WHERE kunci = ?').bind(kunci).first()
+    if (!g) {
+      let kode = kodeBaru()
+      while (await env.DB.prepare('SELECT 1 FROM grup WHERE kode = ?').bind(kode).first()) kode = kodeBaru()
+      g = { id: crypto.randomUUID(), kode, kunci, dibuat: Date.now(), oleh: sesi.s }
+      await env.DB.prepare('INSERT OR IGNORE INTO grup (id, kode, kunci, dibuat, oleh) VALUES (?, ?, ?, ?, ?)').bind(g.id, g.kode, g.kunci, g.dibuat, g.oleh).run()
+      g = await env.DB.prepare('SELECT * FROM grup WHERE kunci = ?').bind(kunci).first()
+    }
+    const sudah = await env.DB.prepare('SELECT 1 FROM anggota WHERE grup = ? AND sub = ?').bind(g.id, sesi.s).first()
+    if (!sudah) {
+      const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM anggota WHERE grup = ?').bind(g.id).first()
+      if (n >= MAKS_ANGGOTA) return gagal(req, `Kunci ini sudah dipakai ${MAKS_ANGGOTA} akun untuk Umroh bareng.`, 409)
+    }
+    await masukGrup(env, g, sesi, b)
+    if (!sudah) await catat(env, g.id, sesi.s, null, null, 'grup', 'mulai umroh bareng')
+    return json(req, { grup: await infoGrup(env, g, sesi.s), baru: !sudah })
+  }
+
+  const g = await grupSaya(env, sesi.s)
+  if (!g) return gagal(req, 'Kamu belum masuk grup Umroh bareng.', 404)
+  const lisG = await env.DB.prepare('SELECT dicabut FROM lisensi WHERE kunci = ?').bind(g.kunci).first()
+  if (!lisG || lisG.dicabut) return gagal(req, 'Kunci Pro untuk grup ini sudah tidak berlaku.', 403)
+
+  if (p === '/grup/saya' && req.method === 'DELETE') {
+    await catat(env, g.id, sesi.s, null, null, 'grup', 'keluar dari grup')
+    await env.DB.prepare('DELETE FROM anggota WHERE grup = ? AND sub = ?').bind(g.id, sesi.s).run()
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM anggota WHERE grup = ?').bind(g.id).first()
+    if (n === 0) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM rekaman WHERE grup = ?').bind(g.id),
+        env.DB.prepare('DELETE FROM riwayat WHERE grup = ?').bind(g.id),
+        env.DB.prepare('DELETE FROM grup WHERE id = ?').bind(g.id),
+      ])
+    }
+    return json(req, { ok: true })
+  }
+
+  if (p === '/grup/kirim' && req.method === 'POST') {
+    const b = await baca(req)
+    const xs = Array.isArray(b.perubahan) ? b.perubahan.slice(0, MAKS_KIRIM) : []
+    let diterima = 0
+    for (const c of xs) {
+      if (!TABEL_GRUP.includes(c?.tabel) || typeof c.uid !== 'string' || !c.uid || c.uid.length > 80) continue
+      const data = JSON.stringify(c.data ?? null)
+      if (data.length > MAKS_REKAMAN) continue
+      const t = Number(c.diperbarui) || 0
+      const ada = await env.DB.prepare('SELECT diperbarui FROM rekaman WHERE grup = ? AND tabel = ? AND uid = ?').bind(g.id, c.tabel, c.uid).first()
+      if (ada && ada.diperbarui >= t) continue // versi di server lebih baru
+      const seq = await catat(env, g.id, sesi.s, c.tabel, c.uid, String(c.aksi ?? 'ubah').slice(0, 10), b.awal ? '' : String(c.ringkas ?? 'mengubah data').slice(0, 200))
+      await env.DB.prepare(
+        `INSERT INTO rekaman (grup, tabel, uid, data, diperbarui, seq, oleh) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (grup, tabel, uid) DO UPDATE SET data = ?4, diperbarui = ?5, seq = ?6, oleh = ?7`,
+      ).bind(g.id, c.tabel, c.uid, data, t, seq, sesi.s).run()
+      diterima++
+    }
+    if (b.awal && diterima) await catat(env, g.id, sesi.s, null, null, 'grup', `membagikan ${diterima} catatan ke grup`)
+    const akhir = await env.DB.prepare('SELECT MAX(seq) AS m FROM riwayat WHERE grup = ?').bind(g.id).first()
+    return json(req, { diterima, seq: akhir?.m ?? 0 })
+  }
+
+  if (p === '/grup/tarik' && req.method === 'GET') {
+    const sejak = Number(url.searchParams.get('sejak')) || 0
+    const { results } = await env.DB.prepare('SELECT tabel, uid, data, diperbarui, seq, oleh FROM rekaman WHERE grup = ? AND seq > ? ORDER BY seq LIMIT 1000').bind(g.id, sejak).all()
+    const akhir = await env.DB.prepare('SELECT MAX(seq) AS m FROM riwayat WHERE grup = ?').bind(g.id).first()
+    const seq = results.length === 1000 ? results.at(-1).seq : (akhir?.m ?? 0)
+    return json(req, { rekaman: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), seq, lagi: results.length === 1000 })
+  }
+
+  if (p === '/grup/riwayat' && req.method === 'GET') {
+    const sebelum = Number(url.searchParams.get('sebelum')) || Number.MAX_SAFE_INTEGER
+    const { results } = await env.DB.prepare(
+      `SELECT r.seq, r.oleh, r.tabel, r.aksi, r.ringkas, r.waktu, a.nama, a.foto FROM riwayat r
+       LEFT JOIN anggota a ON a.grup = r.grup AND a.sub = r.oleh
+       WHERE r.grup = ? AND r.seq < ? AND r.ringkas != '' ORDER BY r.seq DESC LIMIT 50`,
+    ).bind(g.id, sebelum).all()
+    return json(req, { riwayat: results, saya: sesi.s })
+  }
+
+  return gagal(req, 'Alamat tidak dikenali.', 404)
+}
+
+async function catat(env, grupId, oleh, tabel, uid, aksi, ringkas) {
+  const r = await env.DB.prepare('INSERT INTO riwayat (grup, oleh, tabel, uid, aksi, ringkas, waktu) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING seq')
+    .bind(grupId, oleh, tabel, uid, aksi, ringkas, Date.now()).first()
+  return r.seq
+}
+
 // ── handler ──────────────────────────────────────────────────────────────
 export default {
   async fetch(req, env) {
@@ -217,6 +360,12 @@ export default {
         return json(req, { sesi, email: g.email ?? '', nama: g.name ?? '', foto: typeof g.picture === 'string' && g.picture.startsWith('https://') ? g.picture : '' })
       }
 
+      if (p === '/grup' || p.startsWith('/grup/')) {
+        const sesi = await periksaSesi(env, req)
+        if (!sesi) return gagal(req, 'Sesi habis. Masuk lagi dengan Google.', 401)
+        return await grup(req, env, p, sesi, url)
+      }
+
       if (p === '/cadangan' || p === '/akun') {
         const sesi = await periksaSesi(env, req)
         if (!sesi) return gagal(req, 'Sesi habis. Masuk lagi dengan Google.', 401)
@@ -238,6 +387,7 @@ export default {
         if (p === '/akun' && req.method === 'DELETE') {
           await env.DB.batch([
             env.DB.prepare('DELETE FROM cadangan WHERE sub = ?').bind(sesi.s),
+            env.DB.prepare('DELETE FROM anggota WHERE sub = ?').bind(sesi.s),
             env.DB.prepare('DELETE FROM akun WHERE sub = ?').bind(sesi.s),
             env.DB.prepare('UPDATE perangkat SET akun = NULL WHERE akun = ?').bind(sesi.s),
           ])

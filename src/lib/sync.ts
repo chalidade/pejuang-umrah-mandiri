@@ -46,6 +46,8 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
 }
 
 /** Isi data perjalanan (tanpa waktu kemas), untuk dibagi atau dicadangkan. */
+export type Isi = Omit<Payload, 'at'>
+
 export async function kemas(mode: Mode = 'bagi'): Promise<Omit<Payload, 'at'>> {
   const trip = await getTrip()
   const shared: Partial<Trip> = { updatedAt: trip.updatedAt ?? 0 }
@@ -85,7 +87,15 @@ async function decode(text: string): Promise<Payload> {
 }
 
 export async function importCode(text: string, mode: Mode = 'bagi'): Promise<MergeResult> {
-  const remote = await decode(text)
+  return gabungIsi(await decode(text), mode)
+}
+
+/** Isi sebagian (dari grup): tabel yang tidak ada dianggap kosong. */
+export type IsiSebagian = Partial<Omit<Payload, 'v' | 'at'>> & { trip?: Partial<Trip> }
+
+/** Gabungkan isi data ke HP ini. Per catatan, yang paling baru menang. */
+export async function gabungIsi(remoteIn: IsiSebagian, mode: Mode = 'bagi'): Promise<MergeResult> {
+  const remote = { trip: {}, steps: [], checklist: [], expenses: [], deposits: [], ...remoteIn } as Payload
   const fields = fieldsFor(mode)
   const res: MergeResult = { added: 0, updated: 0, removed: 0 }
 
@@ -93,7 +103,7 @@ export async function importCode(text: string, mode: Mode = 'bagi'): Promise<Mer
     const local = await getTrip()
     if ((remote.trip.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
       const next: Trip = { ...local }
-      for (const k of fields) if (k in remote.trip || mode === 'bagi') (next as unknown as Record<string, unknown>)[k] = remote.trip[k]
+      for (const k of fields) if (k in remote.trip) (next as unknown as Record<string, unknown>)[k] = remote.trip[k]
       await db.trip.put({ ...next, id: 'main', updatedAt: remote.trip.updatedAt })
       res.updated++
     }

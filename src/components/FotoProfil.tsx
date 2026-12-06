@@ -20,3 +20,14 @@ export function FotoProfil() {
   const huruf = (akun.nama || akun.email || '?').trim().charAt(0).toUpperCase()
   return <span className="grid h-full w-full place-items-center rounded-full bg-nabawi text-[1.05rem] font-bold text-white">{huruf}</span>
 }
+
+/** Foto bulat anggota (atau huruf depan nama). */
+export function Avatar({ nama, foto, className = 'h-9 w-9' }: { nama?: string | null; foto?: string | null; className?: string }) {
+  const [gagal, setGagal] = useState(false)
+  const huruf = (nama || '?').trim().charAt(0).toUpperCase()
+  return (
+    <span className={`grid shrink-0 place-items-center overflow-hidden rounded-full bg-nabawi text-sm font-bold text-white ${className}`}>
+      {foto && !gagal ? <img src={foto} alt="" referrerPolicy="no-referrer" onError={() => setGagal(true)} className="h-full w-full object-cover" /> : huruf}
+    </span>
+  )
+}

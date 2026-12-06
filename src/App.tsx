@@ -16,8 +16,11 @@ import ScrollTop from './components/ScrollTop'
 import Onboarding from './pages/Onboarding'
 import { useTripRow } from './lib/hooks'
 import { mulaiOtomatis } from './lib/akun'
+import { mulaiOtomatisGrup } from './lib/grup'
+import Aktivitas from './pages/Aktivitas'
 
 mulaiOtomatis()
+mulaiOtomatisGrup()
 
 export default function App() {
   const trip = useTripRow()
@@ -72,6 +75,7 @@ export default function App() {
           <Route path="darurat" element={<Darurat />} />
           <Route path="pengaturan" element={<Pengaturan />} />
           <Route path="bareng" element={<Bareng />} />
+          <Route path="bareng/aktivitas" element={<Aktivitas />} />
           <Route path="*" element={<Home />} />
         </Route>
       </Routes>
