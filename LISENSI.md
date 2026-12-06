@@ -1,6 +1,6 @@
 # Lisensi Pejuang Umrah Pro
 
-Model: **sekali bayar, seumur hidup**. Satu kunci bisa dipakai di **2 HP**.
+Model: **sekali bayar, seumur hidup**. Satu kunci bawaannya bisa dipakai di **2 perangkat**; batasnya bisa diatur per kunci (1–20) di halaman Admin lisensi.
 Server lisensi jalan di Cloudflare Workers + D1 (gratis, tidak tidur).
 Selama server belum disiapkan, aplikasi tetap jalan seperti biasa dan semua fitur terbuka.
 
@@ -35,10 +35,10 @@ Opsional (*Variables*): `LISENSI_BELI` = link beli, mis. `https://wa.me/62812xxx
 
 1. Pembeli transfer, konfirmasi lewat WhatsApp.
 2. Buka **Pengaturan → Untuk tim → Admin lisensi** (atau `/admin-lisensi`), masukkan kunci admin.
-3. Isi nama + nomor WA pembeli → **Buat kunci** → **Kirim via WhatsApp**.
+3. Isi nama + nomor WA pembeli, atur **Maks perangkat** (pasangan 2, keluarga lebih) → **Buat kunci** → **Kirim via WhatsApp**.
 4. Pembeli buka **Pengaturan → Pejuang Umrah Pro**, tempel kunci, **Aktifkan**.
 
-Di halaman admin juga bisa: cari pembeli, lepas HP lama (kalau pembeli ganti HP), cabut kunci (refund/disebar), dan pulihkan.
+Di halaman admin juga bisa: ubah **Maks perangkat** kunci yang sudah ada (mis. pembeli upgrade ke paket keluarga; perangkat yang sudah aktif tidak diputus), cari pembeli, lepas HP lama (kalau pembeli ganti HP), cabut kunci (refund/disebar), dan pulihkan.
 
 ## Catatan
 

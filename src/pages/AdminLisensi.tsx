@@ -8,7 +8,7 @@ import { tandaiTim } from '../lib/tim'
 
 const K_ADMIN = 'pum-admin-lisensi'
 type Hp = { perangkat: string; nama: string | null; terakhir: number }
-type Lis = { kunci: string; nama: string; kontak: string | null; catatan: string | null; dibuat: number; dicabut: number | null; alasan: string | null; perangkat: Hp[] }
+type Lis = { kunci: string; nama: string; kontak: string | null; catatan: string | null; dibuat: number; dicabut: number | null; alasan: string | null; maks: number; perangkat: Hp[] }
 
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
@@ -36,9 +36,9 @@ const nomorWa = (s: string | null) => {
   if (!d) return ''
   return d.startsWith('0') ? '62' + d.slice(1) : d
 }
-const pesanWa = (l: Pick<Lis, 'nama' | 'kunci'>) =>
-  `Assalamu'alaikum ${l.nama}, terima kasih sudah membeli Pejuang Umrah Pro.\n\nKunci lisensimu:\n${l.kunci}\n\nCara aktivasi: buka https://pejuangumrah.my.id, masuk ke Pengaturan, ketuk "Lihat Pro atau masukkan kunci", lalu tempel kunci di atas. Satu kunci bisa dipakai di 2 HP. Semoga lancar ibadahnya!`
-const linkWa = (l: Pick<Lis, 'nama' | 'kunci' | 'kontak'>) => `https://wa.me/${nomorWa(l.kontak)}?text=${encodeURIComponent(pesanWa(l))}`
+const pesanWa = (l: Pick<Lis, 'nama' | 'kunci'> & { maks?: number }) =>
+  `Assalamu'alaikum ${l.nama}, terima kasih sudah membeli Pejuang Umrah Pro.\n\nKunci lisensimu:\n${l.kunci}\n\nCara aktivasi: buka https://pejuangumrah.my.id, masuk ke Pengaturan, ketuk "Lihat Pro atau masukkan kunci", lalu tempel kunci di atas. Satu kunci bisa dipakai di ${l.maks ?? 2} perangkat. Semoga lancar ibadahnya!`
+const linkWa = (l: Pick<Lis, 'nama' | 'kunci' | 'kontak'> & { maks?: number }) => `https://wa.me/${nomorWa(l.kontak)}?text=${encodeURIComponent(pesanWa(l))}`
 const jam = (t: number) => tanggal(new Date(t).toISOString().slice(0, 10))
 
 export default function AdminLisensi() {
@@ -85,7 +85,7 @@ export default function AdminLisensi() {
 
 function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; data: Lis[] | null; maks: number; busy: boolean; err: string; muat: () => void; keluar: () => void }) {
   const [cari, setCari] = useState('')
-  const [baru, setBaru] = useState({ nama: '', kontak: '', catatan: '' })
+  const [baru, setBaru] = useState({ nama: '', kontak: '', catatan: '', maks: maks })
   const [hasil, setHasil] = useState<Lis | null>(null)
   const [aksiErr, setAksiErr] = useState('')
   const [proses, setProses] = useState(false)
@@ -101,8 +101,8 @@ function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; 
   }
   const buat = () => jalankan(async () => {
     const j = await admin(kunci, '/admin/lisensi', baru)
-    setHasil({ kunci: j.kunci, nama: j.nama, kontak: baru.kontak || null, catatan: null, dibuat: Date.now(), dicabut: null, alasan: null, perangkat: [] })
-    setBaru({ nama: '', kontak: '', catatan: '' })
+    setHasil({ kunci: j.kunci, nama: j.nama, kontak: baru.kontak || null, catatan: null, dibuat: Date.now(), dicabut: null, alasan: null, maks: j.maks ?? baru.maks, perangkat: [] })
+    setBaru({ nama: '', kontak: '', catatan: '', maks })
   })
 
   return (
@@ -117,6 +117,13 @@ function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; 
           <Field label="Nama pembeli"><input className={inputClass} value={baru.nama} onChange={(e) => setBaru({ ...baru, nama: e.target.value })} placeholder="Contoh: Rina Kartika" /></Field>
           <Field label="Nomor WhatsApp (boleh kosong)"><input className={inputClass} inputMode="tel" value={baru.kontak} onChange={(e) => setBaru({ ...baru, kontak: e.target.value })} placeholder="0812…" /></Field>
           <Field label="Catatan (boleh kosong)"><input className={inputClass} value={baru.catatan} onChange={(e) => setBaru({ ...baru, catatan: e.target.value })} placeholder="Misal: transfer BCA 25 Nov" /></Field>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold">Maks perangkat</p>
+              <p className="text-xs text-redup">HP/laptop yang boleh memakai kunci ini. Pasangan biasanya 2.</p>
+            </div>
+            <Jumlah value={baru.maks} onChange={(n) => setBaru({ ...baru, maks: n })} />
+          </div>
           <Button className="w-full" disabled={!baru.nama.trim() || proses} onClick={buat}>{proses ? 'Membuat…' : 'Buat kunci'}</Button>
           {hasil && (
             <div className="rounded-xl bg-nabawi-muda p-3">
@@ -137,7 +144,7 @@ function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; 
             <li key={l.kunci} className={`rounded-2xl border p-4 ${l.dicabut ? 'border-bata/30 bg-bata/5' : 'border-garis bg-white'}`}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="font-semibold">{l.nama}</p>
-                <p className={`text-sm font-semibold ${l.dicabut ? 'text-bata' : 'text-nabawi'}`}>{l.dicabut ? 'Dicabut' : `${l.perangkat.length} dari ${maks} HP`}</p>
+                <p className={`text-sm font-semibold ${l.dicabut ? 'text-bata' : 'text-nabawi'}`}>{l.dicabut ? 'Dicabut' : `${l.perangkat.length} dari ${l.maks} perangkat`}</p>
               </div>
               <p className="font-mono text-sm tracking-wide break-all">{l.kunci}</p>
               <p className="text-xs text-redup">Dibuat {jam(l.dibuat)}{l.kontak ? ` · ${l.kontak}` : ''}{l.catatan ? ` · ${l.catatan}` : ''}</p>
@@ -151,6 +158,13 @@ function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; 
                   ))}
                 </ul>
               )}
+              {!l.dicabut && (
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-batu px-2.5 py-2">
+                  <span className="text-sm">Maks perangkat</span>
+                  <Jumlah kecil value={l.maks} disabled={proses} onChange={(n) => jalankan(() => admin(kunci, '/admin/maks', { kunci: l.kunci, maks: n }))} />
+                </div>
+              )}
+              {!l.dicabut && l.perangkat.length > l.maks && <p className="mt-1 text-xs text-bata">Ada {l.perangkat.length} perangkat aktif, melebihi batas. Perangkat yang sudah aktif tidak diputus; lepas salah satu kalau perlu.</p>}
               <div className="mt-3 flex flex-wrap gap-2 text-sm font-semibold">
                 {nomorWa(l.kontak) && !l.dicabut && <a href={linkWa(l)} target="_blank" rel="noreferrer" className="rounded-full border border-garis px-3 py-1.5 text-[#1A8D48]">Kirim ulang via WA</a>}
                 {l.dicabut ? (
@@ -164,6 +178,19 @@ function Panel({ kunci, data, maks, busy, err, muat, keluar }: { kunci: string; 
         </ul>
         {data && list.length === 0 && <p className="text-sm text-redup">{cari ? 'Tidak ada yang cocok.' : 'Belum ada lisensi. Buat kunci pertama di atas.'}</p>}
       </div>
+    </div>
+  )
+}
+
+/** Pengatur angka 1–20 dengan tombol − dan +. */
+function Jumlah({ value, onChange, disabled, kecil }: { value: number; onChange: (n: number) => void; disabled?: boolean; kecil?: boolean }) {
+  const ukur = kecil ? 'h-8 w-8 text-lg' : 'h-11 w-11 text-xl'
+  const ubah = (d: number) => { const n = Math.min(20, Math.max(1, value + d)); if (n !== value) onChange(n) }
+  return (
+    <div className="inline-flex items-center gap-2">
+      <button type="button" disabled={disabled || value <= 1} onClick={() => ubah(-1)} aria-label="Kurangi" className={`grid ${ukur} place-items-center rounded-full border border-garis bg-white font-bold text-nabawi disabled:opacity-40`}>−</button>
+      <span className={`min-w-8 text-center font-bold tabular-nums ${kecil ? '' : 'text-lg'}`} aria-live="polite">{value}</span>
+      <button type="button" disabled={disabled || value >= 20} onClick={() => ubah(1)} aria-label="Tambah" className={`grid ${ukur} place-items-center rounded-full border border-garis bg-white font-bold text-nabawi disabled:opacity-40`}>+</button>
     </div>
   )
 }

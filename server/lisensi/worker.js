@@ -26,7 +26,9 @@
 //
 // Token = base64url(JSON payload) + "." + base64url(tanda tangan). Aplikasi memeriksanya tanpa internet.
 
-const MAKS_HP = 2
+const MAKS_HP = 2 // bawaan; tiap kunci bisa punya batas sendiri (kolom lisensi.maks)
+const BATAS_MAKS = 20
+const maksKunci = (lis) => (Number.isInteger(lis?.maks) && lis.maks > 0 ? lis.maks : MAKS_HP)
 const ASAL = ['https://pejuangumrah.my.id', 'https://www.pejuangumrah.my.id', 'https://chalidade.github.io', 'http://localhost:5173', 'http://localhost:4173', 'capacitor://localhost', 'https://localhost']
 const HURUF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // tanpa 0/O, 1/I agar tidak salah ketik
 
@@ -82,6 +84,8 @@ async function init(env) {
   if (!siap) siap = env.DB.batch(SKEMA.map((s) => env.DB.prepare(s)))
     // kolom akun di perangkat: HP yang diaktifkan sambil login Google. Gagal = kolom sudah ada.
     .then(() => env.DB.prepare('ALTER TABLE perangkat ADD COLUMN akun TEXT').run().catch(() => {}))
+    // batas perangkat per kunci (kosong = MAKS_HP)
+    .then(() => env.DB.prepare('ALTER TABLE lisensi ADD COLUMN maks INTEGER').run().catch(() => {}))
     .catch((e) => { siap = null; throw e })
   return siap
 }
@@ -200,8 +204,9 @@ async function grup(req, env, p, sesi, url) {
   if (p === '/grup' && req.method === 'POST') {
     const b = await baca(req)
     const kunci = formatKunci(rapikanKunci(b.kunci))
-    const lis = await env.DB.prepare('SELECT dicabut FROM lisensi WHERE kunci = ?').bind(kunci).first()
+    const lis = await env.DB.prepare('SELECT dicabut, maks FROM lisensi WHERE kunci = ?').bind(kunci).first()
     if (!lis || lis.dicabut) return gagal(req, 'Umroh bareng butuh kunci Pro yang aktif.', 403)
+    const maksAnggota = Math.max(MAKS_ANGGOTA, maksKunci(lis))
     let g = await env.DB.prepare('SELECT * FROM grup WHERE kunci = ?').bind(kunci).first()
     if (!g) {
       let kode = kodeBaru()
@@ -213,7 +218,7 @@ async function grup(req, env, p, sesi, url) {
     const sudah = await env.DB.prepare('SELECT 1 FROM anggota WHERE grup = ? AND sub = ?').bind(g.id, sesi.s).first()
     if (!sudah) {
       const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM anggota WHERE grup = ?').bind(g.id).first()
-      if (n >= MAKS_ANGGOTA) return gagal(req, `Kunci ini sudah dipakai ${MAKS_ANGGOTA} akun untuk Umroh bareng.`, 409)
+      if (n >= maksAnggota) return gagal(req, `Kunci ini sudah dipakai ${maksAnggota} akun untuk Umroh bareng.`, 409)
     }
     await masukGrup(env, g, sesi, b)
     if (!sudah) await catat(env, g.id, sesi.s, null, null, 'grup', 'mulai umroh bareng')
@@ -321,11 +326,12 @@ export default {
         if (!ada) {
           const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM perangkat WHERE kunci = ? AND aktif = 1').bind(kunci).first()
           // HP yang dulu diaktifkan dengan akun Google yang sama (mis. aplikasi dipasang ulang) dipindah ke HP ini
-          if (n >= MAKS_HP && akun) {
+          const maks = maksKunci(lis)
+          if (n >= maks && akun) {
             await env.DB.prepare('UPDATE perangkat SET aktif = 0 WHERE kunci = ? AND akun = ? AND aktif = 1').bind(kunci, akun).run()
           }
           const { n: sisa } = await env.DB.prepare('SELECT COUNT(*) AS n FROM perangkat WHERE kunci = ? AND aktif = 1').bind(kunci).first()
-          if (sisa >= MAKS_HP) return gagal(req, `Kunci ini sudah dipakai di ${MAKS_HP} HP. Lepaskan dari HP lama lewat Pengaturan, atau hubungi tim Pejuang Umrah.`, 409)
+          if (sisa >= maks) return gagal(req, `Kunci ini sudah dipakai di ${maks} perangkat. Lepaskan dari HP lama lewat Pengaturan, atau hubungi tim Pejuang Umrah.`, 409)
         }
         await env.DB.prepare(
           `INSERT INTO perangkat (kunci, perangkat, nama, aktif, terakhir, akun) VALUES (?1, ?2, ?3, 1, ?4, ?5)
@@ -410,7 +416,7 @@ export default {
         if (p === '/admin/lisensi' && req.method === 'GET') {
           const { results: lis } = await env.DB.prepare('SELECT * FROM lisensi ORDER BY dibuat DESC').all()
           const { results: hp } = await env.DB.prepare('SELECT * FROM perangkat WHERE aktif = 1 ORDER BY terakhir DESC').all()
-          return json(req, { lisensi: lis.map((l) => ({ ...l, perangkat: hp.filter((h) => h.kunci === l.kunci) })), maksHp: MAKS_HP })
+          return json(req, { lisensi: lis.map((l) => ({ ...l, maks: maksKunci(l), perangkat: hp.filter((h) => h.kunci === l.kunci) })), maksHp: MAKS_HP, batasMaks: BATAS_MAKS })
         }
         if (p === '/admin/lisensi' && req.method === 'POST') {
           const b = await baca(req)
@@ -418,15 +424,23 @@ export default {
           if (!nama) return gagal(req, 'Nama pembeli wajib diisi.', 400)
           let kunci = kunciBaru()
           while (await env.DB.prepare('SELECT 1 FROM lisensi WHERE kunci = ?').bind(kunci).first()) kunci = kunciBaru()
-          await env.DB.prepare('INSERT INTO lisensi (kunci, nama, kontak, catatan, dibuat) VALUES (?, ?, ?, ?, ?)')
-            .bind(kunci, nama, String(b.kontak ?? '').trim().slice(0, 80) || null, String(b.catatan ?? '').trim().slice(0, 200) || null, Date.now()).run()
-          return json(req, { kunci, nama }, 201)
+          const maks = Math.min(BATAS_MAKS, Math.max(1, Math.round(Number(b.maks) || MAKS_HP)))
+          await env.DB.prepare('INSERT INTO lisensi (kunci, nama, kontak, catatan, dibuat, maks) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(kunci, nama, String(b.kontak ?? '').trim().slice(0, 80) || null, String(b.catatan ?? '').trim().slice(0, 200) || null, Date.now(), maks).run()
+          return json(req, { kunci, nama, maks }, 201)
         }
         const b = await baca(req)
         const kunci = formatKunci(rapikanKunci(b.kunci))
         if (p === '/admin/cabut') {
           await env.DB.prepare('UPDATE lisensi SET dicabut = ?, alasan = ? WHERE kunci = ?').bind(Date.now(), String(b.alasan ?? '').slice(0, 200) || null, kunci).run()
           return json(req, { ok: true })
+        }
+        if (p === '/admin/maks') {
+          const maks = Math.round(Number(b.maks))
+          if (!(maks >= 1 && maks <= BATAS_MAKS)) return gagal(req, `Maks perangkat harus 1 sampai ${BATAS_MAKS}.`, 400)
+          await env.DB.prepare('UPDATE lisensi SET maks = ? WHERE kunci = ?').bind(maks, kunci).run()
+          // perangkat yang sudah aktif tidak diputus; batas baru berlaku untuk aktivasi berikutnya
+          return json(req, { ok: true, maks })
         }
         if (p === '/admin/pulihkan') {
           await env.DB.prepare('UPDATE lisensi SET dicabut = NULL, alasan = NULL WHERE kunci = ?').bind(kunci).run()
