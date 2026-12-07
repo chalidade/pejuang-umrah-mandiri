@@ -6,6 +6,7 @@ import '@fontsource-variable/caveat'
 import '@fontsource/amiri/400.css'
 import './index.css'
 import './lib/install'
+import './lib/perbarui'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(
