@@ -35,7 +35,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // foto unggahan (/media) dan gambar pratinjau video disimpan setelah pertama dilihat, supaya tetap tampil offline
-        globIgnores: ['media/**'],
+        globIgnores: ['media/**', 'promo/**'],
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/media/'),
