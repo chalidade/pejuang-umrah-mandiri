@@ -255,7 +255,7 @@ export default function Onboarding({ initial }: { initial: Trip | null }) {
               </div>
             </label>
             <p className="tulis mt-5 -rotate-2 text-[1.35rem]" aria-hidden>
-              bareng teman atau pasangan? bisa sync nanti
+              bareng teman atau partner? bisa sync nanti
             </p>
           </div>
         )}

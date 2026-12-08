@@ -289,7 +289,7 @@ function CatatanSheet({ awal, kategori, onClose }: { awal: CatatanPanduan | null
             <input className={`${inputClass.replace('w-full', '')} w-[4.8rem] shrink-0`} placeholder="menit" value={mulai} onChange={(e) => setMulai(e.target.value)} aria-label="Menit mulai video (opsional)" />
           </div>
           {link.trim() && <Button type="button" variant="ghost" className="mt-2 w-full" onClick={tambahLink}>Tambahkan link</Button>}
-          <p className="mt-1.5 text-xs text-redup">Foto & video dari HP hanya tersimpan di HP ini. Link ikut tersimpan di cadangan dan terlihat oleh pasangan.</p>
+          <p className="mt-1.5 text-xs text-redup">Foto & video dari HP hanya tersimpan di HP ini. Link ikut tersimpan di cadangan dan terlihat oleh partner.</p>
         </div>
 
         <Field label="Link Google Maps (boleh kosong)">

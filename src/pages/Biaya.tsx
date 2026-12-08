@@ -39,18 +39,18 @@ export default function Biaya() {
 }
 
 // warna pos biaya: sama dengan warna ikon kategori yang cocok dengan namanya, lalu warna cadangan yang belum terpakai
-const WARNA_CADANGAN = ['#1857F0', '#0E7C86', '#5B4BDB', '#C7731A', '#D23A6E', '#1F8A5B', '#D6453A', '#3A86A8', '#8A5A2B', '#DB4C8C', '#2D7D46', '#66748F']
-/** Ikon pos biaya: pilihan pengguna, atau ditebak dari namanya. */
-const ikonPos = (r: { label: string; icon?: string }) => kunciIkon({ uid: '', name: r.label, icon: r.icon })
-function warnaPos<T extends { label: string; icon?: string; warna?: string }>(rows: T[]): string[] {
+// palet warna flat untuk pos biaya
+const WARNA_CADANGAN = [
+  '#3498DB', '#1ABC9C', '#9B59B6', '#E67E22', '#E84393', '#2ECC71', '#E74C3C', '#F1C40F',
+  '#2980B9', '#16A085', '#8E44AD', '#D35400', '#FD79A8', '#27AE60', '#C0392B', '#F39C12',
+  '#6C5CE7', '#00CEC9', '#0984E3', '#00B894', '#E17055', '#A0522D', '#34495E', '#95A5A6',
+]
+function warnaPos<T extends { warna?: string }>(rows: T[]): string[] {
+  // warna pilihan pengguna dipakai apa adanya; sisanya diberi warna flat yang belum terpakai, berurutan
   const dipakai = new Set<string>(rows.map((r) => r.warna).filter((x): x is string => !!x))
-  return rows.map((r) => {
+  return rows.map((r, i) => {
     if (r.warna) return r.warna
-    const k = ikonPos(r)
-    // ikon dipilih sendiri: warnanya selalu dipakai apa adanya
-    if (r.icon) { const w = warnaIkon(k); dipakai.add(w); return w }
-    let w = k !== 'lainnya' ? warnaIkon(k) : ''
-    if (!w || dipakai.has(w)) w = WARNA_CADANGAN.find((x) => !dipakai.has(x)) ?? WARNA_CADANGAN[dipakai.size % WARNA_CADANGAN.length]
+    const w = WARNA_CADANGAN.find((x) => !dipakai.has(x)) ?? WARNA_CADANGAN[i % WARNA_CADANGAN.length]
     dipakai.add(w)
     return w
   })

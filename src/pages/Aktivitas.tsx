@@ -55,13 +55,13 @@ export default function Aktivitas() {
         {!grup && !muat && !xs.length ? (
           <div className="rounded-2xl border border-garis p-5 text-center">
             <p className="font-semibold">Belum ada grup Umroh bareng</p>
-            <p className="mt-1 text-sm text-redup">Masuk dengan Google dan aktifkan kunci Pro yang sama dengan pasanganmu.</p>
+            <p className="mt-1 text-sm text-redup">Masuk dengan Google dan aktifkan kunci Pro yang sama dengan partnermu.</p>
             <Link to="/bareng" className="mt-3 inline-block font-semibold text-nabawi underline">Atur Umroh bareng</Link>
           </div>
         ) : (
           <>
             <div className="mb-4 flex gap-2" role="tablist">
-              {[['Semua', false], ['Dari pasangan', true]].map(([l, v]) => (
+              {[['Semua', false], ['Dari partner', true]].map(([l, v]) => (
                 <button key={String(l)} role="tab" aria-selected={pasanganSaja === v} onClick={() => setPasanganSaja(v as boolean)}
                   className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${pasanganSaja === v ? 'bg-tinta text-white' : 'bg-white text-tinta ring-1 ring-garis'}`}>
                   {l}
@@ -69,7 +69,7 @@ export default function Aktivitas() {
               ))}
             </div>
             {err && <p role="alert" className="mb-3 rounded-xl bg-bata/10 px-3 py-2 text-sm text-bata">{err}</p>}
-            {!muat && !tampil.length && <p className="py-8 text-center text-redup">{pasanganSaja ? 'Belum ada perubahan dari pasangan.' : 'Belum ada aktivitas.'}</p>}
+            {!muat && !tampil.length && <p className="py-8 text-center text-redup">{pasanganSaja ? 'Belum ada perubahan dari partner.' : 'Belum ada aktivitas.'}</p>}
             {kelompok.map(([h, isi]) => (
               <section key={h} className="mb-5">
                 <h2 className="mb-2 text-sm font-bold text-redup">{h}</h2>

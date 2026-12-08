@@ -36,7 +36,6 @@ export default function Bareng() {
   const { grup, status, pesan, terakhir, baru } = useGrup()
   const [, paksa] = useState(0)
   const [yakin, setYakin] = useState(false)
-  const [manual, setManual] = useState(!AKUN_AKTIF)
   const [terkirim, setTerkirim] = useState('')
   const stop = berhenti()
   const siap = AKUN_AKTIF && !!akun && pro
@@ -44,12 +43,12 @@ export default function Bareng() {
   const kirimKunci = async () => {
     const t = `Yuk umroh bareng di Pejuang Umrah Mandiri. Pakai kunci Pro kita: ${kunci}\n\n1. Buka pejuangumrah.my.id, masuk dengan Google.\n2. Pengaturan → Pejuang Umrah Pro → tempel kunci → Aktifkan.\nData kita langsung sama di dua HP.`
     try { if (navigator.share) { await navigator.share({ text: t }); return } } catch { /* dibatalkan */ }
-    try { await navigator.clipboard.writeText(t); setTerkirim('Pesan tersalin. Kirim ke pasanganmu.') } catch { setTerkirim(t) }
+    try { await navigator.clipboard.writeText(t); setTerkirim('Pesan tersalin. Kirim ke partnermu.') } catch { setTerkirim(t) }
   }
 
   return (
     <div>
-      <PageHeader title="Umroh bareng" subtitle="Satu rencana untuk kamu dan pasangan, otomatis sama di dua HP." back="/" />
+      <PageHeader title="Umroh bareng" subtitle="Satu rencana untuk kamu dan partner, otomatis sama di dua HP." back="/" />
       <div className="space-y-4 px-5 pb-8">
         {AKUN_AKTIF && (
           <section className="rounded-[22px] bg-nabawi-muda p-4">
@@ -59,21 +58,21 @@ export default function Bareng() {
                 {!akun && <div className="mt-2.5 rounded-xl bg-white p-3"><TombolGoogle onHasil={() => paksa((x) => x + 1)} /></div>}
               </Langkah>
               <Langkah n={2} selesai={pro} judul="Aktifkan kunci Pro yang sama di HP kalian">
-                {!pro && <p className="mt-1 text-sm text-redup">Satu kunci Pro berlaku untuk 2 HP: kamu dan pasangan.</p>}
+                {!pro && <p className="mt-1 text-sm text-redup">Satu kunci Pro berlaku untuk 2 HP: kamu dan partner.</p>}
               </Langkah>
-              <Langkah n={3} selesai={siap && !!grup && grup.anggota.length > 1} judul="Selesai. Setiap perubahan otomatis muncul di HP pasangan">
+              <Langkah n={3} selesai={siap && !!grup && grup.anggota.length > 1} judul="Selesai. Setiap perubahan otomatis muncul di HP partner">
                 <p className="mt-1 text-sm text-redup">Tabungan, pengeluaran, checklist, persiapan, dan biaya. Semua perubahan tercatat di Aktivitas.</p>
               </Langkah>
             </ol>
           </section>
         )}
 
-        {AKUN_AKTIF && akun && !pro && <ProKartu judul="Aktifkan Pro untuk umroh bareng">Satu kunci Pro untuk berdua. Masukkan kunci yang sama di HP pasanganmu.</ProKartu>}
+        {AKUN_AKTIF && akun && !pro && <ProKartu judul="Aktifkan Pro untuk umroh bareng">Satu kunci Pro untuk berdua. Masukkan kunci yang sama di HP partnermu.</ProKartu>}
 
         {siap && stop && (
           <section className="rounded-[22px] border border-garis p-4">
             <h2 className="text-lg font-bold">Sinkron berhenti di HP ini</h2>
-            <p className="mt-1 text-sm text-redup">Data di HP ini tidak dikirim ke pasangan, dan perubahan pasangan tidak masuk.</p>
+            <p className="mt-1 text-sm text-redup">Data di HP ini tidak dikirim ke partner, dan perubahan partner tidak masuk.</p>
             <Button className="mt-3 w-full" onClick={() => { mulaiLagi(); paksa((x) => x + 1) }}>Mulai sinkron lagi</Button>
           </section>
         )}
@@ -97,8 +96,8 @@ export default function Bareng() {
             </ul>
             {grup && grup.anggota.length < 2 && (
               <div className="mt-3 rounded-xl bg-emas-muda p-3 text-sm">
-                <p>Menunggu pasangan. Minta dia masuk dengan Google, lalu memakai kunci Pro yang sama.</p>
-                <Button variant="ghost" className="mt-2 w-full bg-white" onClick={kirimKunci}>Kirim kunci ke pasangan</Button>
+                <p>Menunggu partner. Minta dia masuk dengan Google, lalu memakai kunci Pro yang sama.</p>
+                <Button variant="ghost" className="mt-2 w-full bg-white" onClick={kirimKunci}>Kirim kunci ke partner</Button>
                 {terkirim && <p className="mt-2 break-all text-nabawi">{terkirim}</p>}
               </div>
             )}
@@ -125,17 +124,8 @@ export default function Bareng() {
 
         <p className="px-1 text-xs leading-relaxed text-redup">Kalau kalian mengubah catatan yang sama, yang terakhir diubah yang dipakai. Info medis dan kontak darurat tidak ikut dibagikan.</p>
 
-        {pro && (
-          <section>
-            {AKUN_AKTIF && (
-              <button onClick={() => setManual(!manual)} className="flex w-full items-center justify-between py-2 text-left font-semibold">
-                Cara manual lewat WhatsApp
-                <span className="text-redup">{manual ? '−' : '+'}</span>
-              </button>
-            )}
-            {manual && <CaraManual />}
-          </section>
-        )}
+        {/* Cara manual lewat WhatsApp hanya untuk versi tanpa login akun */}
+        {pro && !AKUN_AKTIF && <section><CaraManual /></section>}
         {!pro && !AKUN_AKTIF && <ProKartu judul="Umroh bareng untuk Pro">Satu lisensi Pro bisa dipakai di 2 HP: kamu dan partner.</ProKartu>}
       </div>
     </div>

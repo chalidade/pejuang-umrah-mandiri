@@ -53,7 +53,7 @@ export default function Home() {
         </div>
         <span className="flex shrink-0 items-center gap-2">
         {grup && (
-          <Link to="/bareng/aktivitas" aria-label={baru ? `${baru} perubahan baru dari pasangan` : 'Aktivitas umroh bareng'} className="relative grid h-11 w-11 place-items-center rounded-full bg-nabawi-muda text-tinta">
+          <Link to="/bareng/aktivitas" aria-label={baru ? `${baru} perubahan baru dari partner` : 'Aktivitas umroh bareng'} className="relative grid h-11 w-11 place-items-center rounded-full bg-nabawi-muda text-tinta">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" />
               <path d="M10 20a2.2 2.2 0 004 0" />
@@ -181,7 +181,7 @@ export default function Home() {
         </span>
         <span className="min-w-0">
           <span className="block text-[0.95rem] font-bold">Umroh bareng partner</span>
-          <span className="block text-xs text-redup">{grup ? `Tersinkron otomatis dengan ${Math.max(0, grup.anggota.length - 1)} orang` : 'Data kamu dan pasangan otomatis sama.'}</span>
+          <span className="block text-xs text-redup">{grup ? `Tersinkron otomatis dengan ${Math.max(0, grup.anggota.length - 1)} orang` : 'Data kamu dan partner otomatis sama.'}</span>
         </span>
         <svg className="ml-auto shrink-0 text-[#93a0b8]" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M9 6l6 6-6 6" />
