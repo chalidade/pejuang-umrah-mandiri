@@ -40,10 +40,14 @@ export default function Biaya() {
 
 // warna pos biaya: sama dengan warna ikon kategori yang cocok dengan namanya, lalu warna cadangan yang belum terpakai
 const WARNA_CADANGAN = ['#1857F0', '#0E7C86', '#5B4BDB', '#C7731A', '#D23A6E', '#1F8A5B', '#D6453A', '#3A86A8', '#8A5A2B', '#DB4C8C', '#2D7D46', '#66748F']
-function warnaPos<T extends { label: string }>(rows: T[]): string[] {
+/** Ikon pos biaya: pilihan pengguna, atau ditebak dari namanya. */
+const ikonPos = (r: { label: string; icon?: string }) => kunciIkon({ uid: '', name: r.label, icon: r.icon })
+function warnaPos<T extends { label: string; icon?: string }>(rows: T[]): string[] {
   const dipakai = new Set<string>()
   return rows.map((r) => {
-    const k = kunciIkon({ uid: '', name: r.label })
+    const k = ikonPos(r)
+    // ikon dipilih sendiri: warnanya selalu dipakai apa adanya
+    if (r.icon) { const w = warnaIkon(k); dipakai.add(w); return w }
     let w = k !== 'lainnya' ? warnaIkon(k) : ''
     if (!w || dipakai.has(w)) w = WARNA_CADANGAN.find((x) => !dipakai.has(x)) ?? WARNA_CADANGAN[dipakai.size % WARNA_CADANGAN.length]
     dipakai.add(w)
@@ -187,7 +191,11 @@ function Kalkulator() {
         render={(r, pegangan) => (
           <>
             <Pegang p={pegangan} nama={r.label} />
-            <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: r.color }} aria-hidden />
+            <button type="button" onClick={() => setEditing(r)} aria-label={`Ganti ikon dan warna ${r.label}`} className="shrink-0 rounded-full">
+              {r.icon || ikonPos(r) !== 'lainnya'
+                ? <IkonKategori kunci={ikonPos(r)} size={30} />
+                : <span className="grid h-[30px] w-[30px] place-items-center rounded-full" style={{ background: r.color + '22' }}><span className="h-3 w-3 rounded-full" style={{ background: r.color }} /></span>}
+            </button>
             <button onClick={() => setEditing(r)} className="min-w-0 flex-1 basis-[6.5rem] text-left break-words" aria-label={`Ubah ${r.label}`}>
               <span className="flex items-center gap-1.5 text-[0.92rem] font-bold">
                 {r.label}
@@ -661,7 +669,8 @@ function CategorySheet({ categories, usage, onClose }: { categories: Category[];
 }
 
 function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
-  const [d, setD] = useState({ label: row.label, hint: cleanHint(row.hint), kind: row.kind, hemat: row.hemat, nyaman: row.nyaman, hari: row.hari ? String(row.hari) : '' })
+  const [d, setD] = useState({ label: row.label, hint: cleanHint(row.hint), kind: row.kind, hemat: row.hemat, nyaman: row.nyaman, hari: row.hari ? String(row.hari) : '', icon: row.icon ?? '' })
+  const ikonAktif = ikonPos({ label: d.label, icon: d.icon || undefined })
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }))
   const unit = d.kind === 'malam' ? 'per malam' : d.kind === 'hari' ? 'per hari' : ''
 
@@ -669,7 +678,7 @@ function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
     e.preventDefault()
     if (!d.label.trim()) return
     const hari = d.kind === 'hari' && Number(d.hari) > 0 ? Math.min(Number(d.hari), 90) : undefined
-    await db.costs.update(row.id!, { label: d.label.trim(), hint: d.hint.trim(), kind: d.kind, hemat: d.hemat, nyaman: d.nyaman, hari, updatedAt: Date.now() })
+    await db.costs.update(row.id!, { label: d.label.trim(), hint: d.hint.trim(), kind: d.kind, hemat: d.hemat, nyaman: d.nyaman, hari, icon: d.icon || undefined, updatedAt: Date.now() })
     onClose()
   }
 
@@ -679,6 +688,18 @@ function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
         <Field label="Nama">
           <input className={inputClass} value={d.label} onChange={(e) => set({ label: e.target.value })} />
         </Field>
+        <div>
+          <p className="mb-1.5 text-sm font-semibold">Ikon & warna</p>
+          <div className="grid grid-cols-8 gap-1.5" role="group" aria-label="Pilih ikon dan warna">
+            {KUNCI_IKON.map((k) => (
+              <button key={k} type="button" title={IKON[k].label} aria-label={IKON[k].label} aria-pressed={ikonAktif === k}
+                onClick={() => set({ icon: k })}
+                className={`grid place-items-center rounded-full p-0.5 ${ikonAktif === k ? 'ring-2 ring-nabawi' : ''}`}>
+                <IkonKategori kunci={k} size={32} />
+              </button>
+            ))}
+          </div>
+        </div>
         <Field label="Keterangan" hint="Teks kecil di bawah nama. Boleh dikosongkan.">
           <input className={inputClass} placeholder="Misal: bus PP dari hotel" value={d.hint} onChange={(e) => set({ hint: e.target.value })} />
         </Field>

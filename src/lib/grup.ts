@@ -102,7 +102,7 @@ function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { a
       return { aksi, ringkas: d.done ? `menandai ${q(judul)} selesai` : `memperbarui langkah ${q(judul)}` }
     }
     case 'checklist':
-      if (d.kelompok) return { aksi, ringkas: hapus ? `menghapus kelompok ${q(d.group)}` : baru ? `menambah kelompok ${q(d.group)}` : `mengubah kelompok ${q(d.group)}` }
+      if (d.kelompok) return { aksi, ringkas: hapus ? `menghapus kategori ${q(d.group)}` : baru ? `menambah kategori ${q(d.group)}` : `mengubah kategori ${q(d.group)}` }
       if (hapus) return { aksi, ringkas: `menghapus barang ${q(d.label)}` }
       if (d.custom && baru) return { aksi, ringkas: `menambah barang ${q(d.label)}` }
       return { aksi, ringkas: d.done ? `mencentang ${q(d.label)}` : `membatalkan centang ${q(d.label)}` }

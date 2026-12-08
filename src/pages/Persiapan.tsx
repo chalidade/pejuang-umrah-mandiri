@@ -265,7 +265,7 @@ function Barang() {
     e.preventDefault()
     const nama = kelompokBaru.trim()
     if (!nama) return
-    if (groups.some((g) => g.toLowerCase() === nama.toLowerCase())) { setPesanKelompok(`Kelompok "${nama}" sudah ada.`); return }
+    if (groups.some((g) => g.toLowerCase() === nama.toLowerCase())) { setPesanKelompok(`Kategori "${nama}" sudah ada.`); return }
     await db.checklist.add({ group: nama, label: '', done: false, custom: true, kelompok: true, ...stamp() })
     setKelompokBaru('')
     setPesanKelompok('')
@@ -314,7 +314,7 @@ function Barang() {
                     rename()
                   }}
                 >
-                  <input autoFocus className={inputClass} value={renaming.to} onChange={(e) => setRenaming({ from: g, to: e.target.value })} aria-label={`Nama baru kelompok ${g}`} />
+                  <input autoFocus className={inputClass} value={renaming.to} onChange={(e) => setRenaming({ from: g, to: e.target.value })} aria-label={`Nama baru kategori ${g}`} />
                   <button type="submit" className="shrink-0 rounded-xl bg-nabawi px-4 font-semibold text-white">
                     Simpan
                   </button>
@@ -324,7 +324,7 @@ function Barang() {
                 </form>
               ) : (
                 <div className="mb-2 flex flex-wrap items-center gap-1">
-                  <button onClick={() => setRenaming({ from: g, to: g })} className="flex min-w-0 items-center gap-1.5 text-left font-bold" aria-label={`Ganti nama kelompok ${g}`}>
+                  <button onClick={() => setRenaming({ from: g, to: g })} className="flex min-w-0 items-center gap-1.5 text-left font-bold" aria-label={`Ganti nama kategori ${g}`}>
                     <span className="truncate">{g}</span>
                     <svg className="shrink-0 text-[#93a0b8]" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4" />
@@ -334,7 +334,7 @@ function Barang() {
                   <span className="flex-1" />
                   {deleting === g ? (
                     <span className="flex basis-full items-center justify-end gap-3 rounded-xl bg-bata/10 px-3 py-2 text-sm">
-                      <span className="mr-auto text-tinta">{list.length ? `Hapus kelompok & ${list.length} barang?` : 'Hapus kelompok ini?'}</span>
+                      <span className="mr-auto text-tinta">{list.length ? `Hapus kategori & ${list.length} barang?` : 'Hapus kategori ini?'}</span>
                       <button onClick={() => removeGroup(g)} className="font-bold text-bata">
                         Hapus
                       </button>
@@ -343,7 +343,7 @@ function Barang() {
                       </button>
                     </span>
                   ) : (
-                    <button onClick={() => setDeleting(g)} aria-label={`Hapus kelompok ${g}`} className="grid h-9 w-9 place-items-center rounded-full text-[#93a0b8] hover:bg-bata/10 hover:text-bata">
+                    <button onClick={() => setDeleting(g)} aria-label={`Hapus kategori ${g}`} className="grid h-9 w-9 place-items-center rounded-full text-[#93a0b8] hover:bg-bata/10 hover:text-bata">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
                       </svg>
@@ -353,7 +353,7 @@ function Barang() {
               )}
               {list.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-garis bg-white/60 px-4 py-4 text-sm">
-                  <p className="text-redup">Belum ada barang di kelompok ini.</p>
+                  <p className="text-redup">Belum ada barang di kategori ini.</p>
                   <button onClick={() => isiKelompok(g)} className="mt-1.5 font-semibold text-nabawi">+ Tambah barang ke {g}</button>
                 </div>
               ) : (
@@ -383,14 +383,14 @@ function Barang() {
         <div className="space-y-2">
           <input ref={inputBarang} className={inputClass} placeholder="Contoh: kain ihram" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Nama barang" />
           <div className="flex gap-2">
-            <input className={inputClass} placeholder="Kelompok, pilih atau tulis baru" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kelompok" />
+            <input className={inputClass} placeholder="Kategori, pilih atau tulis baru" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kategori" />
             <button type="submit" disabled={!draft.trim() || !typed} className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white disabled:opacity-40">
               Tambah
             </button>
           </div>
-          {isNew && <p className="text-xs font-semibold text-nabawi">Kelompok baru "{typed}" akan dibuat.</p>}
+          {isNew && <p className="text-xs font-semibold text-nabawi">Kategori baru "{typed}" akan dibuat.</p>}
           {groups.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1" aria-label="Pilih kelompok">
+            <div className="flex flex-wrap gap-1.5 pt-1" aria-label="Pilih kategori">
               {groups.map((g) => (
                 <button
                   type="button"
@@ -407,10 +407,10 @@ function Barang() {
         </div>
       </form>
       <form onSubmit={tambahKelompok} className="mt-4 rounded-2xl bg-white p-4 border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
-        <h2 className="font-bold">Tambah kelompok</h2>
-        <p className="mb-3 text-sm text-redup">Buat kelompok dulu, barangnya bisa ditambah belakangan.</p>
+        <h2 className="font-bold">Tambah kategori</h2>
+        <p className="mb-3 text-sm text-redup">Buat kategori dulu, barangnya bisa ditambah belakangan.</p>
         <div className="flex gap-2">
-          <input className={inputClass} placeholder="Contoh: Obat-obatan" value={kelompokBaru} onChange={(e) => { setKelompokBaru(e.target.value); setPesanKelompok('') }} aria-label="Nama kelompok baru" />
+          <input className={inputClass} placeholder="Contoh: Obat-obatan" value={kelompokBaru} onChange={(e) => { setKelompokBaru(e.target.value); setPesanKelompok('') }} aria-label="Nama kategori baru" />
           <button type="submit" disabled={!kelompokBaru.trim()} className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white disabled:opacity-40">Tambah</button>
         </div>
         {pesanKelompok && <p role="alert" className="mt-2 text-sm text-bata">{pesanKelompok}</p>}
@@ -441,10 +441,10 @@ function BarangSheet({ item, groups, onClose }: { item: ChecklistItem; groups: s
         <Field label="Nama barang">
           <input className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} />
         </Field>
-        <Field label="Kelompok" hint={isNew ? `Kelompok baru "${typed}" akan dibuat.` : 'Pilih atau tulis kelompok baru.'}>
+        <Field label="Kategori" hint={isNew ? `Kategori baru "${typed}" akan dibuat.` : 'Pilih atau tulis kategori baru.'}>
           <input className={inputClass} value={group} onChange={(e) => setGroup(e.target.value)} />
         </Field>
-        <div className="flex flex-wrap gap-1.5" aria-label="Pilih kelompok">
+        <div className="flex flex-wrap gap-1.5" aria-label="Pilih kategori">
           {groups.map((g) => (
             <button type="button" key={g} onClick={() => setGroup(g)} aria-pressed={g === typed}
               className={`rounded-full px-3 py-1.5 text-[0.8rem] font-semibold ${g === typed ? 'bg-nabawi text-white' : 'bg-nabawi-muda text-tinta'}`}>

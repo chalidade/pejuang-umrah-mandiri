@@ -59,6 +59,8 @@ export interface CostRow extends Synced {
   order: number
   /** khusus 'hari': jumlah hari sendiri (kosong = ikut lama perjalanan) */
   hari?: number
+  /** ikon & warna pilihan pengguna (kunci dari IKON) */
+  icon?: string
 }
 
 export interface ChecklistItem extends Synced {
