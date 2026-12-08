@@ -58,6 +58,8 @@ export interface ChecklistItem extends Synced {
   label: string
   done: boolean
   custom?: boolean
+  /** urutan di dalam kelompok (kosong = urutan bawaan) */
+  order?: number
 }
 
 /** Kategori lama (v1–v3), tetap dibaca untuk data dan sync lama. */

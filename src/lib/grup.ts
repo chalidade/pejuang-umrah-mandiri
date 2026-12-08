@@ -73,6 +73,12 @@ function hash(s: string) {
   return (h >>> 0).toString(36) + s.length.toString(36)
 }
 const kunciRek = (r: { tabel: string; uid: string }) => `${r.tabel}:${r.uid}`
+/** Jejak = hash seluruh isi ~ hash isi tanpa urutan; dipakai untuk tahu perubahan yang hanya mengubah urutan. */
+const jejakDari = (data: Record<string, unknown>) => {
+  const { order: _o, updatedAt: _u, ...isi } = data
+  return `${hash(JSON.stringify(data))}~${hash(JSON.stringify(isi))}`
+}
+const hanyaUrutan = (lama: string | undefined, baru: string) => !!lama && lama.includes('~') && lama.split('~')[1] === baru.split('~')[1]
 
 // ── Kalimat riwayat ───────────────────────────────────────────────────────
 const LABEL_TRIP: Record<string, string> = {
@@ -166,15 +172,19 @@ async function jalan() {
     const sekarang = daftar(await kemas('bagi'))
     for (const x of sekarang) if (ditarik.has(kunciRek(x))) {
       // catatan yang baru digabung dari grup: jangan dikirim balik
-      sm.jejak[kunciRek(x)] = hash(JSON.stringify(x.data))
+      sm.jejak[kunciRek(x)] = jejakDari(x.data)
       if (x.tabel === 'trip') sm.trip = x.data
     }
-    const ubah = sekarang.filter((x) => sm.jejak[kunciRek(x)] !== hash(JSON.stringify(x.data)))
+    const ubah = sekarang.filter((x) => sm.jejak[kunciRek(x)] !== jejakDari(x.data))
     for (let i = 0; i < ubah.length; i += BATCH) {
       const potong = ubah.slice(i, i + BATCH)
-      const perubahan = potong.map((x) => ({ ...x, ...kalimat(x, !(kunciRek(x) in sm.jejak), sm.trip) }))
+      const perubahan = potong.map((x) => {
+        const k = kalimat(x, !(kunciRek(x) in sm.jejak), sm.trip)
+        // hanya pindah urutan: tetap dikirim, tapi tidak muncul di Aktivitas
+        return { ...x, ...k, ringkas: hanyaUrutan(sm.jejak[kunciRek(x)], jejakDari(x.data)) ? '' : k.ringkas }
+      })
       const k = await panggil('/grup/kirim', { method: 'POST', body: JSON.stringify({ perubahan, awal }) })
-      for (const x of potong) { sm.jejak[kunciRek(x)] = hash(JSON.stringify(x.data)); if (x.tabel === 'trip') sm.trip = x.data }
+      for (const x of potong) { sm.jejak[kunciRek(x)] = jejakDari(x.data); if (x.tabel === 'trip') sm.trip = x.data }
       void k
     }
 

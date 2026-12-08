@@ -10,6 +10,8 @@ import { BeliKecil, ProdukList } from '../components/Produk'
 const BELI = new Map(PERLENGKAPAN.filter((p) => p.checklist).map((p) => [p.checklist!.toLowerCase(), p]))
 import { useStepList, useSteps, type StepItem } from '../lib/hooks'
 import RemoveButton from '../components/RemoveButton'
+import { DaftarUrut, Pegang, TombolUbah } from '../components/Urut'
+import type { ChecklistItem } from '../db'
 import Sheet from '../components/Sheet'
 import { Button, Check, Field, PageHeader, Progress, Tabs, inputClass } from '../components/ui'
 
@@ -52,6 +54,17 @@ function Langkah() {
   const toggle = (id: string) => db.steps.put({ ...status.get(id), id, done: !status.get(id)?.done, updatedAt: Date.now() })
   const remove = (id: string) => db.steps.put({ ...status.get(id), id, done: !!status.get(id)?.done, deleted: true, updatedAt: Date.now() })
 
+  const urutkan = async (ids: string[]) => {
+    const now = Date.now()
+    const ubah = ids.flatMap((id, k) => {
+      const cur = status.get(id)
+      const lama = steps.find((x) => x.id === id)?.order
+      const baru = (k + 1) * 1000
+      return lama === baru ? [] : [{ ...cur, id, done: !!cur?.done, order: baru, updatedAt: now }]
+    })
+    if (ubah.length) await db.steps.bulkPut(ubah)
+  }
+
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
@@ -69,21 +82,24 @@ function Langkah() {
         </p>
       </div>
       {steps.length === 0 && <p className="mb-4 rounded-2xl bg-nabawi-muda p-4 text-sm">Belum ada langkah. Tambahkan langkah persiapanmu di bawah.</p>}
-      <ol className="space-y-2">
-        {steps.map((s, i) => {
+      <DaftarUrut as="ol" className="space-y-2" items={steps} idOf={(x) => x.id} onUrut={urutkan}
+        itemClass="rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]"
+        render={(s, pegangan) => {
+          const i = steps.indexOf(s)
           const isOpen = open === s.id
           return (
-            <li key={s.id} className="rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
-              <div className="flex items-start gap-3 py-4 pr-2 pl-4">
-                <button onClick={() => toggle(s.id)} aria-label={s.done ? `Tandai belum: ${s.title}` : `Tandai selesai: ${s.title}`} className="mt-0.5">
+            <>
+              <div className="flex items-start gap-2 py-3 pr-1 pl-2">
+                <Pegang p={pegangan} nama={s.title} />
+                <button onClick={() => toggle(s.id)} aria-label={s.done ? `Tandai belum: ${s.title}` : `Tandai selesai: ${s.title}`} className="mt-2.5">
                   <Check checked={s.done} />
                 </button>
-                <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen}>
+                <button className="min-w-0 flex-1 py-1 pl-1 text-left" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen}>
                   <p className="text-xs font-semibold text-redup tabular-nums">Langkah {i + 1}</p>
                   <p className={`font-semibold ${s.done ? 'text-redup line-through' : ''}`}>{s.title}</p>
                   {s.when && <p className="text-sm text-redup">{s.when}</p>}
                 </button>
-                <RemoveButton label={s.title} onClick={() => remove(s.id)} />
+                <TombolUbah nama={s.title} onClick={() => setEditing(s)} />
               </div>
               {isOpen && terkunci(s, i) && (
                 <div className="border-t border-batu px-4 pt-3 pb-4 pl-13">
@@ -109,20 +125,14 @@ function Langkah() {
                       ))}
                     </ul>
                   )}
-                  <button onClick={() => setEditing(s)} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-nabawi-muda px-3.5 py-2 text-sm font-semibold text-nabawi">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                      <path d="M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4" />
-                    </svg>
-                    Ubah langkah
-                  </button>
                 </div>
               )}
-            </li>
+            </>
           )
-        })}
-      </ol>
-      {steps.length > 0 && <p className="mt-2 text-center text-xs text-redup">Ketuk judul langkah untuk melihat detail dan mengubahnya.</p>}
-      {editing && <StepSheet step={editing} onClose={() => setEditing(null)} onRemove={() => remove(editing.id)} />}
+        }}
+      />
+      {steps.length > 0 && <p className="mt-2 text-center text-xs text-redup">Ketuk judul untuk detail · seret ⋮⋮ untuk mengubah urutan · pensil untuk mengubah.</p>}
+      {editing && <StepSheet step={editing} terkunci={terkunci(editing, steps.findIndex((x) => x.id === editing.id))} onClose={() => setEditing(null)} onRemove={() => remove(editing.id)} />}
       <form onSubmit={add} className="mt-6 rounded-2xl bg-white p-4 border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
         <h2 className="mb-3 font-bold">Tambah langkah</h2>
         <div className="space-y-2">
@@ -139,7 +149,7 @@ function Langkah() {
   )
 }
 
-function StepSheet({ step, onClose, onRemove }: { step: StepItem; onClose: () => void; onRemove: () => void }) {
+function StepSheet({ step, terkunci, onClose, onRemove }: { step: StepItem; terkunci?: boolean; onClose: () => void; onRemove: () => void }) {
   const status = useSteps()
   const [d, setD] = useState({ title: step.title, when: step.when, body: step.body ?? '', tips: step.tips.join('\n') })
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }))
@@ -175,12 +185,14 @@ function StepSheet({ step, onClose, onRemove }: { step: StepItem; onClose: () =>
         <Field label="Kapan" hint="Tampil di bawah nama langkah.">
           <input className={inputClass} placeholder="Misal: 1 minggu sebelum berangkat" value={d.when} onChange={(e) => set({ when: e.target.value })} />
         </Field>
+        {!terkunci && <>
         <Field label="Penjelasan" hint="Tampil saat langkah dibuka.">
           <textarea rows={4} className={inputClass} placeholder="Apa yang perlu dilakukan di langkah ini" value={d.body} onChange={(e) => set({ body: e.target.value })} />
         </Field>
         <Field label="Tips" hint="Satu tips per baris. Tampil dengan titik kuning.">
           <textarea rows={3} className={inputClass} placeholder={'Misal: Catat kurs yang kamu dapat\nBawa uang pecahan kecil'} value={d.tips} onChange={(e) => set({ tips: e.target.value })} />
         </Field>
+        </>}
         <Button type="submit" className="w-full" disabled={!d.title.trim()}>
           Simpan perubahan
         </Button>
@@ -206,6 +218,7 @@ function Barang() {
   const [group, setGroup] = useState(Object.keys(DEFAULT_CHECKLIST)[0])
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [ubahBarang, setUbahBarang] = useState<ChecklistItem | null>(null)
 
   useEffect(() => {
     if (all && all.length === 0) {
@@ -217,6 +230,21 @@ function Barang() {
   const items = all.filter((i) => !i.deleted)
   // Kelompok = yang masih punya barang, urut sesuai bawaan lalu buatan sendiri
   const groups = Array.from(new Set([...Object.keys(DEFAULT_CHECKLIST), ...items.map((i) => i.group)])).filter((g) => items.some((i) => i.group === g))
+  // urutan dalam kelompok: yang diatur pengguna, lalu urutan bawaan, lalu barang tambahan sesuai waktu dibuat
+  const kunciUrut = (it: ChecklistItem) => {
+    if (it.order != null) return it.order
+    const k = DEFAULT_CHECKLIST[it.group]?.indexOf(it.label) ?? -1
+    return k >= 0 && !it.custom ? (k + 1) * 1000 : 1e12 + (it.id ?? 0)
+  }
+  const urutkan = async (ids: string[]) => {
+    const now = Date.now()
+    await db.transaction('rw', db.checklist, async () => {
+      for (const [k, id] of ids.entries()) {
+        const it = items.find((x) => String(x.id) === id)
+        if (it && kunciUrut(it) !== (k + 1) * 1000) await db.checklist.update(it.id!, { order: (k + 1) * 1000, updatedAt: now })
+      }
+    })
+  }
   const doneCount = items.filter((i) => i.done).length
   const typed = group.trim()
   const isNew = typed !== '' && !groups.some((g) => g.toLowerCase() === typed.toLowerCase())
@@ -256,7 +284,7 @@ function Barang() {
       {items.length === 0 && <p className="mb-4 rounded-2xl bg-nabawi-muda p-4 text-sm">Daftar barang kosong. Tambahkan barang bawaanmu di bawah.</p>}
       <div className="space-y-5">
         {groups.map((g) => {
-          const list = items.filter((i) => i.group === g)
+          const list = items.filter((i) => i.group === g).sort((a, b) => kunciUrut(a) - kunciUrut(b))
           return (
             <div key={g}>
               {renaming?.from === g ? (
@@ -300,22 +328,26 @@ function Barang() {
                   )}
                 </div>
               )}
-              <ul className="divide-y divide-batu rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
-                {list.map((it) => (
-                  <li key={it.id} className="flex items-center gap-2 py-2 pr-2 pl-4">
-                    <button className="flex flex-1 items-center gap-3 text-left" onClick={() => db.checklist.update(it.id!, { done: !it.done, updatedAt: Date.now() })}>
+              <DaftarUrut items={list} idOf={(it) => String(it.id)} onUrut={urutkan}
+                className="divide-y divide-batu rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]"
+                itemClass="flex items-center gap-1 bg-white py-1 pr-1 pl-2 first:rounded-t-2xl last:rounded-b-2xl"
+                render={(it, pegangan) => (
+                  <>
+                    <Pegang p={pegangan} nama={it.label} />
+                    <button className="flex min-w-0 flex-1 items-center gap-3 py-1.5 text-left" onClick={() => db.checklist.update(it.id!, { done: !it.done, updatedAt: Date.now() })}>
                       <Check checked={it.done} />
-                      <span className={it.done ? 'text-redup line-through' : ''}>{it.label}</span>
+                      <span className={`min-w-0 ${it.done ? 'text-redup line-through' : ''}`}>{it.label}</span>
                     </button>
                     {!it.done && BELI.get(it.label.toLowerCase()) && <BeliKecil produk={BELI.get(it.label.toLowerCase())!} />}
-                    <RemoveButton label={it.label} onClick={() => softDelete('checklist', it.id!)} />
-                  </li>
-                ))}
-              </ul>
+                    <TombolUbah nama={it.label} onClick={() => setUbahBarang(it)} />
+                  </>
+                )}
+              />
             </div>
           )
         })}
       </div>
+      {ubahBarang && <BarangSheet item={ubahBarang} groups={groups} onClose={() => setUbahBarang(null)} />}
       <form onSubmit={add} className="mt-6 rounded-2xl bg-white p-4 border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
         <h2 className="mb-3 font-bold">Tambah barang</h2>
         <div className="space-y-2">
@@ -348,5 +380,42 @@ function Barang() {
         <ProdukList items={PERLENGKAPAN} judul="Belanja perlengkapan" />
       </div>
     </div>
+  )
+}
+
+function BarangSheet({ item, groups, onClose }: { item: ChecklistItem; groups: string[]; onClose: () => void }) {
+  const [label, setLabel] = useState(item.label)
+  const [group, setGroup] = useState(item.group)
+  const typed = group.trim()
+  const isNew = typed !== '' && !groups.some((g) => g.toLowerCase() === typed.toLowerCase())
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!label.trim() || !typed) return
+    const g = groups.find((x) => x.toLowerCase() === typed.toLowerCase()) ?? typed
+    const pindah = g !== item.group
+    await db.checklist.update(item.id!, { label: label.trim(), group: g, ...(pindah ? { order: Date.now() } : {}), updatedAt: Date.now() })
+    onClose()
+  }
+  return (
+    <Sheet title="Ubah barang" onClose={onClose}>
+      <form onSubmit={save} className="space-y-3 pb-5">
+        <Field label="Nama barang">
+          <input className={inputClass} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </Field>
+        <Field label="Kelompok" hint={isNew ? `Kelompok baru "${typed}" akan dibuat.` : 'Pilih atau tulis kelompok baru.'}>
+          <input className={inputClass} value={group} onChange={(e) => setGroup(e.target.value)} />
+        </Field>
+        <div className="flex flex-wrap gap-1.5" aria-label="Pilih kelompok">
+          {groups.map((g) => (
+            <button type="button" key={g} onClick={() => setGroup(g)} aria-pressed={g === typed}
+              className={`rounded-full px-3 py-1.5 text-[0.8rem] font-semibold ${g === typed ? 'bg-nabawi text-white' : 'bg-nabawi-muda text-tinta'}`}>
+              {g}
+            </button>
+          ))}
+        </div>
+        <Button type="submit" className="w-full" disabled={!label.trim() || !typed}>Simpan perubahan</Button>
+        <Button type="button" variant="danger" className="w-full" onClick={() => { softDelete('checklist', item.id!); onClose() }}>Hapus barang</Button>
+      </form>
+    </Sheet>
   )
 }
