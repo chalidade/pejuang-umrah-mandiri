@@ -213,7 +213,7 @@ function CekAnggaran({ total, orang, hari, profil, target, spent, adaCatatan }: 
         judul="Target tabungan"
         nilai={target}
         total={total}
-        warna={target >= total ? HIJAU : 'var(--color-bata)'}
+        aman={target > 0 ? target >= total : false}
         pesan={target <= 0
           ? 'Belum ada target tabungan.'
           : kurangTarget > 0
@@ -226,7 +226,7 @@ function CekAnggaran({ total, orang, hari, profil, target, spent, adaCatatan }: 
         judul="Pengeluaran"
         nilai={spent}
         total={total}
-        warna={spent > total ? 'var(--color-bata)' : HIJAU}
+        aman={adaCatatan ? spent <= total : null}
         pesan={!adaCatatan
           ? 'Belum ada pengeluaran tercatat.'
           : sisa < 0
@@ -237,10 +237,11 @@ function CekAnggaran({ total, orang, hari, profil, target, spent, adaCatatan }: 
   )
 }
 
-function Baris({ judul, nilai, total, warna, pesan, aksi }: {
-  judul: string; nilai: number; total: number; warna: string; pesan: string; aksi?: { label: string; onClick: () => void }
+function Baris({ judul, nilai, total, aman, pesan, aksi }: {
+  judul: string; nilai: number; total: number; aman: boolean | null; pesan: string; aksi?: { label: string; onClick: () => void }
 }) {
   const pct = total > 0 ? Math.round((nilai / total) * 100) : 0
+  const warna = aman === null ? 'var(--color-redup)' : aman ? HIJAU : 'var(--color-bata)'
   return (
     <div className="mt-3 border-t border-garis pt-3">
       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -250,7 +251,16 @@ function Baris({ judul, nilai, total, warna, pesan, aksi }: {
       <div className="relative mt-2 h-1.5 rounded-full bg-nabawi-muda" aria-hidden>
         <div className="h-1.5 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: warna }} />
       </div>
-      <p className="mt-1.5 text-[0.82rem] font-semibold" style={{ color: nilai > 0 || judul === 'Target tabungan' ? warna : undefined }}>{pesan}</p>
+      <p className="mt-1.5 flex items-start gap-1.5 text-[0.82rem] font-semibold" style={{ color: warna }}>
+        {aman !== null && (
+          <span className="mt-[1px] grid h-4 w-4 shrink-0 place-items-center rounded-full text-white" style={{ background: warna }} aria-label={aman ? 'Aman' : 'Perlu perhatian'}>
+            {aman
+              ? <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+              : <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" aria-hidden><path d="M12 5v9M12 19.5v.01" /></svg>}
+          </span>
+        )}
+        <span>{pesan}</span>
+      </p>
       {aksi && <button type="button" onClick={aksi.onClick} className="mt-1 text-[0.82rem] font-semibold text-nabawi underline">{aksi.label}</button>}
     </div>
   )
