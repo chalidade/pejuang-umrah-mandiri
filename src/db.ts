@@ -16,6 +16,8 @@ export interface Trip {
   returnDate?: string
   /** lama perjalanan (hari) kalau tanggal pulang belum diisi */
   lamaHari?: number
+  /** pilihan estimasi biaya: hemat atau nyaman */
+  profilBiaya?: 'hemat' | 'nyaman'
   travelers: number
   savingsTarget: number // IDR
   sarRate: number // IDR per 1 SAR
@@ -60,6 +62,8 @@ export interface CostRow extends Synced {
   /** khusus 'hari': jumlah hari sendiri (kosong = ikut lama perjalanan) */
   hari?: number
   /** ikon & warna pilihan pengguna (kunci dari IKON) */
+  /** warna pilihan pengguna (hex) */
+  warna?: string
   icon?: string
 }
 

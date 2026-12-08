@@ -2,8 +2,9 @@ import { Uang } from '../components/Uang'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { db } from '../db'
-import { daysUntil, jutaan, tanggal } from '../lib/format'
-import { toIdr, useStepList, useTrip } from '../lib/hooks'
+import { daysUntil, jutaan, rupiah, tanggal } from '../lib/format'
+import { toIdr, useEstimasi, useStepList, useTrip } from '../lib/hooks'
+import { saveTrip } from '../db'
 import InstallCard from '../components/InstallCard'
 import { FotoProfil } from '../components/FotoProfil'
 import { useGrup } from '../lib/grup'
@@ -40,6 +41,7 @@ export default function Home() {
   const next = steps[nextIndex]
   const saved = deposits.reduce((a, d) => a + d.amount, 0)
   const spent = expenses.reduce((a, e) => a + toIdr(e.amount, e.currency, trip), 0)
+  const estimasi = useEstimasi(trip)
   const savedPct = trip.savingsTarget ? Math.min(Math.round((saved / trip.savingsTarget) * 100), 100) : 0
 
   return (
@@ -154,6 +156,8 @@ export default function Home() {
         </Link>
       </div>
 
+      {estimasi && estimasi.total > 0 && <CekAnggaran total={estimasi.total} orang={estimasi.orang} hari={estimasi.hari} profil={estimasi.profil} target={trip.savingsTarget} spent={spent} adaCatatan={expenses.length > 0} />}
+
       <nav className="mt-4 grid grid-cols-4 text-center text-xs font-semibold" aria-label="Pintasan">
         {SHORTCUTS.map((s) => (
           <Link key={s.to + s.label} to={s.to}>
@@ -183,6 +187,71 @@ export default function Home() {
           <path d="M9 6l6 6-6 6" />
         </svg>
       </Link>
+    </div>
+  )
+}
+
+const HIJAU = '#1F8A5B'
+
+/** Bandingkan estimasi biaya dengan target tabungan dan pengeluaran yang sudah tercatat. */
+function CekAnggaran({ total, orang, hari, profil, target, spent, adaCatatan }: {
+  total: number; orang: number; hari: number; profil: string; target: number; spent: number; adaCatatan: boolean
+}) {
+  const kurangTarget = total - target
+  const sisa = total - spent
+  return (
+    <section className="mt-3 rounded-[22px] border border-garis px-4 py-3.5" aria-label="Estimasi dibanding tabungan dan pengeluaran">
+      <Link to="/biaya" className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[0.78rem] font-semibold text-redup">Estimasi biaya</span>
+          <span className="block text-xs text-redup">{orang} orang, {hari} hari, {profil}</span>
+        </span>
+        <span className="font-display shrink-0 text-[1.35rem] font-extrabold tabular-nums"><Uang n={total} singkat /></span>
+      </Link>
+
+      <Baris
+        judul="Target tabungan"
+        nilai={target}
+        total={total}
+        warna={target >= total ? HIJAU : 'var(--color-bata)'}
+        pesan={target <= 0
+          ? 'Belum ada target tabungan.'
+          : kurangTarget > 0
+            ? `Target tabungan kurang ${rupiah(kurangTarget)} dari estimasi.`
+            : kurangTarget < 0 ? `Target sudah menutup estimasi, lebih ${rupiah(-kurangTarget)}.` : 'Target tabungan pas dengan estimasi.'}
+        aksi={kurangTarget > 0 ? { label: 'Samakan target dengan estimasi', onClick: () => saveTrip({ savingsTarget: Math.round(total) }) } : undefined}
+      />
+
+      <Baris
+        judul="Pengeluaran"
+        nilai={spent}
+        total={total}
+        warna={spent > total ? 'var(--color-bata)' : HIJAU}
+        pesan={!adaCatatan
+          ? 'Belum ada pengeluaran tercatat.'
+          : sisa < 0
+            ? `Melebihi estimasi ${rupiah(-sisa)}.`
+            : `Masih di bawah estimasi, sisa ${rupiah(sisa)}.`}
+      />
+    </section>
+  )
+}
+
+function Baris({ judul, nilai, total, warna, pesan, aksi }: {
+  judul: string; nilai: number; total: number; warna: string; pesan: string; aksi?: { label: string; onClick: () => void }
+}) {
+  const pct = total > 0 ? Math.round((nilai / total) * 100) : 0
+  return (
+    <div className="mt-3 border-t border-garis pt-3">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-bold">{judul}</span>
+        <span className="tabular-nums text-redup">{jutaan(nilai)} <span className="text-xs">({pct}%)</span></span>
+      </div>
+      <div className="relative mt-2 h-1.5 rounded-full bg-nabawi-muda" aria-hidden>
+        <div className="h-1.5 rounded-full" style={{ width: `${Math.min(pct, 100)}%`, background: warna }} />
+      </div>
+      <p className="mt-1.5 text-[0.82rem] font-semibold" style={{ color: nilai > 0 || judul === 'Target tabungan' ? warna : undefined }}>{pesan}</p>
+      {aksi && <button type="button" onClick={aksi.onClick} className="mt-1 text-[0.82rem] font-semibold text-nabawi underline">{aksi.label}</button>}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import RemoveButton from '../components/RemoveButton'
 import { DaftarUrut, Pegang } from '../components/Urut'
 import Sheet from '../components/Sheet'
 import { jutaan, nominal, parseAngka, rupiah, tanggal, today } from '../lib/format'
-import { toIdr, useTrip } from '../lib/hooks'
+import { hariDanOrang, toIdr, useTrip } from '../lib/hooks'
 import { Button, Field, PageHeader, Progress, Tabs, inputClass } from '../components/ui'
 import { Uang } from '../components/Uang'
 import { ProKartu, ProSheet } from '../components/Pro'
@@ -42,9 +42,10 @@ export default function Biaya() {
 const WARNA_CADANGAN = ['#1857F0', '#0E7C86', '#5B4BDB', '#C7731A', '#D23A6E', '#1F8A5B', '#D6453A', '#3A86A8', '#8A5A2B', '#DB4C8C', '#2D7D46', '#66748F']
 /** Ikon pos biaya: pilihan pengguna, atau ditebak dari namanya. */
 const ikonPos = (r: { label: string; icon?: string }) => kunciIkon({ uid: '', name: r.label, icon: r.icon })
-function warnaPos<T extends { label: string; icon?: string }>(rows: T[]): string[] {
-  const dipakai = new Set<string>()
+function warnaPos<T extends { label: string; icon?: string; warna?: string }>(rows: T[]): string[] {
+  const dipakai = new Set<string>(rows.map((r) => r.warna).filter((x): x is string => !!x))
   return rows.map((r) => {
+    if (r.warna) return r.warna
     const k = ikonPos(r)
     // ikon dipilih sendiri: warnanya selalu dipakai apa adanya
     if (r.icon) { const w = warnaIkon(k); dipakai.add(w); return w }
@@ -65,11 +66,10 @@ const cleanHint = (h: string) => (Object.values(KIND_LABEL).includes(h) ? '' : h
 
 function Kalkulator() {
   const trip = useTrip()
-  const [profile, setProfile] = useState<Profile>('hemat')
+  const profile: Profile = trip.profilBiaya ?? 'hemat'
+  const setProfile = (p: Profile) => { void saveTrip({ profilBiaya: p }) }
   // Lama perjalanan & jumlah orang diambil dari Pengaturan (tanggal berangkat–pulang, jumlah jamaah) dan ikut disimpan di sana.
-  const hariTanggal = trip.departDate && trip.returnDate ? Math.round((Date.parse(trip.returnDate) - Date.parse(trip.departDate)) / 864e5) + 1 : undefined
-  const daysSaved = Math.min(Math.max(hariTanggal && hariTanggal > 0 ? hariTanggal : trip.lamaHari ?? 9, 1), 90)
-  const peopleSaved = Math.min(Math.max(trip.travelers || 1, 1), 50)
+  const { hari: daysSaved, orang: peopleSaved } = hariDanOrang(trip)
   // Disimpan sebagai teks supaya kolom boleh kosong sementara saat diketik
   const [daysText, setDaysText] = useState(String(daysSaved))
   const [peopleText, setPeopleText] = useState(String(peopleSaved))
@@ -191,10 +191,8 @@ function Kalkulator() {
         render={(r, pegangan) => (
           <>
             <Pegang p={pegangan} nama={r.label} />
-            <button type="button" onClick={() => setEditing(r)} aria-label={`Ganti ikon dan warna ${r.label}`} className="shrink-0 rounded-full">
-              {r.icon || ikonPos(r) !== 'lainnya'
-                ? <IkonKategori kunci={ikonPos(r)} size={30} />
-                : <span className="grid h-[30px] w-[30px] place-items-center rounded-full" style={{ background: r.color + '22' }}><span className="h-3 w-3 rounded-full" style={{ background: r.color }} /></span>}
+            <button type="button" onClick={() => setEditing(r)} aria-label={`Ganti warna ${r.label}`} className="grid h-[30px] w-4 shrink-0 place-items-center">
+              <span className="h-7 w-[6px] rounded-full" style={{ background: r.color }} />
             </button>
             <button onClick={() => setEditing(r)} className="min-w-0 flex-1 basis-[6.5rem] text-left break-words" aria-label={`Ubah ${r.label}`}>
               <span className="flex items-center gap-1.5 text-[0.92rem] font-bold">
@@ -220,7 +218,7 @@ function Kalkulator() {
       />
       {rows.length === 0 && all && <p className="rounded-2xl bg-nabawi-muda p-4 text-sm">Belum ada pos biaya. Tambahkan di bawah.</p>}
       {rows.length > 0 && <p className="mt-1 text-xs text-redup">Seret ⋮⋮ untuk mengubah urutan. Ketuk nama pos untuk mengubah nama, keterangan, cara hitung, atau durasi.</p>}
-      {editing && <CostSheet row={editing} onClose={() => setEditing(null)} />}
+      {editing && <CostSheet row={editing} warnaAwal={rows.find((x) => x.uid === editing.uid)?.color ?? WARNA_CADANGAN[0]} onClose={() => setEditing(null)} />}
 
       <form onSubmit={addRow} className="mt-3 space-y-2 rounded-2xl border border-dashed border-langit p-3.5">
         <p className="text-sm font-bold">Tambah pos biaya</p>
@@ -528,6 +526,8 @@ function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; 
     const row = { title: d.title.trim(), amount, currency: d.currency, phase: d.phase, categoryUid: d.categoryUid, date: d.date || today(), updatedAt: Date.now() }
     if (d.id) await db.expenses.update(d.id, row)
     else await db.expenses.add({ ...row, ...stamp() })
+    // ingat mata uang terakhir untuk pengeluaran di Tanah Suci
+    if (d.phase === 'umroh' && d.currency !== (trip.mataUang ?? 'SAR')) await saveTrip({ mataUang: d.currency })
     onClose()
   }
 
@@ -668,9 +668,9 @@ function CategorySheet({ categories, usage, onClose }: { categories: Category[];
   )
 }
 
-function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
+function CostSheet({ row, warnaAwal, onClose }: { row: CostRow; warnaAwal: string; onClose: () => void }) {
   const [d, setD] = useState({ label: row.label, hint: cleanHint(row.hint), kind: row.kind, hemat: row.hemat, nyaman: row.nyaman, hari: row.hari ? String(row.hari) : '', icon: row.icon ?? '' })
-  const ikonAktif = ikonPos({ label: d.label, icon: d.icon || undefined })
+  const [warna, setWarna] = useState(row.warna ?? warnaAwal)
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }))
   const unit = d.kind === 'malam' ? 'per malam' : d.kind === 'hari' ? 'per hari' : ''
 
@@ -678,7 +678,7 @@ function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
     e.preventDefault()
     if (!d.label.trim()) return
     const hari = d.kind === 'hari' && Number(d.hari) > 0 ? Math.min(Number(d.hari), 90) : undefined
-    await db.costs.update(row.id!, { label: d.label.trim(), hint: d.hint.trim(), kind: d.kind, hemat: d.hemat, nyaman: d.nyaman, hari, icon: d.icon || undefined, updatedAt: Date.now() })
+    await db.costs.update(row.id!, { label: d.label.trim(), hint: d.hint.trim(), kind: d.kind, hemat: d.hemat, nyaman: d.nyaman, hari, warna, updatedAt: Date.now() })
     onClose()
   }
 
@@ -689,13 +689,12 @@ function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
           <input className={inputClass} value={d.label} onChange={(e) => set({ label: e.target.value })} />
         </Field>
         <div>
-          <p className="mb-1.5 text-sm font-semibold">Ikon & warna</p>
-          <div className="grid grid-cols-8 gap-1.5" role="group" aria-label="Pilih ikon dan warna">
-            {KUNCI_IKON.map((k) => (
-              <button key={k} type="button" title={IKON[k].label} aria-label={IKON[k].label} aria-pressed={ikonAktif === k}
-                onClick={() => set({ icon: k })}
-                className={`grid place-items-center rounded-full p-0.5 ${ikonAktif === k ? 'ring-2 ring-nabawi' : ''}`}>
-                <IkonKategori kunci={k} size={32} />
+          <p className="mb-1.5 text-sm font-semibold">Warna</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Pilih warna">
+            {(WARNA_CADANGAN.includes(warna) ? WARNA_CADANGAN : [warna, ...WARNA_CADANGAN]).map((w) => (
+              <button key={w} type="button" role="radio" aria-checked={warna === w} aria-label={`Warna ${w}`} onClick={() => setWarna(w)}
+                className={`grid h-9 w-9 place-items-center rounded-full ${warna === w ? 'ring-2 ring-tinta ring-offset-2' : ''}`} style={{ background: w }}>
+                {warna === w && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12l5 5 9-10" /></svg>}
               </button>
             ))}
           </div>

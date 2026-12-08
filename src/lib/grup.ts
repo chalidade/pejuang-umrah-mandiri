@@ -83,7 +83,7 @@ const hanyaUrutan = (lama: string | undefined, baru: string) => !!lama && lama.i
 // ── Kalimat riwayat ───────────────────────────────────────────────────────
 const LABEL_TRIP: Record<string, string> = {
   name: 'nama perjalanan', departDate: 'tanggal berangkat', returnDate: 'tanggal pulang', travelers: 'jumlah jamaah',
-  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah', lamaHari: 'lama perjalanan', usdRate: 'kurs dolar', mataUang: 'mata uang',
+  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah', lamaHari: 'lama perjalanan', usdRate: 'kurs dolar', mataUang: 'mata uang', profilBiaya: 'pilihan estimasi hemat/nyaman',
 }
 const q = (s: unknown) => `"${String(s ?? '').slice(0, 60)}"`
 function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { aksi: string; ringkas: string } {

@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, DEFAULT_TRIP, KURS_USD_BAWAAN, type MataUang, type Trip } from '../db'
 import { PREP_STEPS } from '../data/steps'
+import { costTotal } from '../data/costs'
 
 export function useTrip(): Trip {
   return useLiveQuery(() => db.trip.get('main'), []) ?? DEFAULT_TRIP
@@ -47,4 +48,22 @@ export function toIdr(amount: number, currency: MataUang, kurs: Pick<Trip, 'sarR
   if (currency === 'SAR') return amount * kurs.sarRate
   if (currency === 'USD') return amount * (kurs.usdRate || KURS_USD_BAWAAN)
   return amount
+}
+
+/** Lama perjalanan (hari) dan jumlah orang dari Pengaturan, sama seperti di kalkulator Biaya. */
+export function hariDanOrang(trip: Trip) {
+  const hariTanggal = trip.departDate && trip.returnDate ? Math.round((Date.parse(trip.returnDate) - Date.parse(trip.departDate)) / 864e5) + 1 : undefined
+  const hari = Math.min(Math.max(hariTanggal && hariTanggal > 0 ? hariTanggal : trip.lamaHari ?? 9, 1), 90)
+  const orang = Math.min(Math.max(trip.travelers || 1, 1), 50)
+  return { hari, orang }
+}
+
+/** Estimasi total biaya semua orang, sesuai pilihan hemat/nyaman di menu Biaya. undefined selama data dimuat. */
+export function useEstimasi(trip: Trip) {
+  const pos = useLiveQuery(() => db.costs.filter((c) => !c.deleted).toArray(), [])
+  if (!pos) return undefined
+  const { hari, orang } = hariDanOrang(trip)
+  const profil = trip.profilBiaya ?? 'hemat'
+  const perOrang = pos.reduce((a, c) => a + costTotal(c.kind, c[profil], hari, c.hari), 0)
+  return { hari, orang, profil, perOrang, total: perOrang * orang, adaPos: pos.length > 0 }
 }

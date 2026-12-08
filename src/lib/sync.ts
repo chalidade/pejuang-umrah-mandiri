@@ -9,7 +9,7 @@ const PLAIN = 'PUM1:'
 const GZIP = 'PUM1z:'
 
 // Yang ikut dikirim. Info medis dan kontak darurat sengaja tidak ikut.
-const SHARED_TRIP_FIELDS = ['name', 'departDate', 'returnDate', 'travelers', 'savingsTarget', 'sarRate', 'hotelMakkah', 'hotelMadinah', 'lamaHari', 'usdRate', 'mataUang'] as const
+const SHARED_TRIP_FIELDS = ['name', 'departDate', 'returnDate', 'travelers', 'savingsTarget', 'sarRate', 'hotelMakkah', 'hotelMadinah', 'lamaHari', 'usdRate', 'mataUang', 'profilBiaya'] as const
 // Cadangan ke akun sendiri: semua isian perjalanan, termasuk nama, info medis, dan kontak darurat.
 const BACKUP_TRIP_FIELDS = [...SHARED_TRIP_FIELDS, 'nickname', 'onboarded', 'bloodType', 'allergies', 'emergencyContact'] as const
 type Mode = 'bagi' | 'cadangan'
