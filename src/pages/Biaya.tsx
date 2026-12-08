@@ -6,7 +6,7 @@ import { costTotal, defaultCostRows, type Profile } from '../data/costs'
 import RemoveButton from '../components/RemoveButton'
 import { DaftarUrut, Pegang } from '../components/Urut'
 import Sheet from '../components/Sheet'
-import { jutaan, nominal, parseAngka, rupiah, tanggal, today } from '../lib/format'
+import { jutaan, ketikNominal, nominal, parseAngka, rupiah, tanggal, today } from '../lib/format'
 import { hariDanOrang, toIdr, useTrip } from '../lib/hooks'
 import { Button, Field, PageHeader, Progress, Tabs, inputClass } from '../components/ui'
 import { Uang } from '../components/Uang'
@@ -187,27 +187,22 @@ function Kalkulator() {
         </svg>
       </p>
       <DaftarUrut items={rows} idOf={(r) => r.uid} onUrut={urutkanPos} className="mt-1"
-        itemClass="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-garis bg-white py-2 last:border-0"
+        itemClass="flex items-center gap-x-2 border-b border-garis bg-white py-2 last:border-0"
         render={(r, pegangan) => (
           <>
             <Pegang p={pegangan} nama={r.label} />
-            <button type="button" onClick={() => setEditing(r)} aria-label={`Ganti warna ${r.label}`} className="grid h-[30px] w-4 shrink-0 place-items-center">
-              <span className="h-7 w-[6px] rounded-full" style={{ background: r.color }} />
-            </button>
-            <button onClick={() => setEditing(r)} className="min-w-0 flex-1 basis-[6.5rem] text-left break-words" aria-label={`Ubah ${r.label}`}>
-              <span className="flex items-center gap-1.5 text-[0.92rem] font-bold">
+            <button onClick={() => setEditing(r)} className="min-w-0 flex-1 text-left" aria-label={`Ubah ${r.label}`}>
+              <span className="block text-[0.92rem] leading-snug font-bold">
+                <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-[0.05em]" style={{ background: r.color }} aria-hidden />
                 {r.label}
-                <svg className="shrink-0 text-[#93a0b8]" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4" />
-                </svg>
               </span>
-              {r.sub && <span className="block text-xs text-redup">{r.sub}</span>}
+              {r.sub && <span className="mt-0.5 block pl-4 text-xs leading-snug text-redup">{r.sub}</span>}
             </button>
-            <span className="ml-auto flex shrink-0 items-center gap-1">
+            <span className="ml-auto flex shrink-0 items-center gap-0.5">
               <input
                 inputMode="numeric"
                 aria-label={r.label}
-                className="w-[7.5em] rounded-xl border border-garis bg-white px-2.5 py-2 text-right text-sm font-bold tabular-nums outline-none focus:border-nabawi"
+                className="w-[6.8em] rounded-xl border border-garis bg-white px-2 py-2 text-right text-sm font-bold tabular-nums outline-none focus:border-nabawi"
                 value={r.unit.toLocaleString('id-ID')}
                 onChange={(e) => setUnit(r.id!, parseAngka(e.target.value))}
               />
@@ -403,7 +398,7 @@ function Pengeluaran() {
   const persen = (v: number) => (shownTotal ? Math.round((v / shownTotal) * 100) : 0)
 
   const edit = (e: (typeof expenses)[number]) =>
-    setDraft({ id: e.id, title: e.title, amount: String(e.amount).replace('.', ','), currency: e.currency, phase: e.phase!, categoryUid: e.categoryUid ?? '', date: e.date })
+    setDraft({ id: e.id, title: e.title, amount: ketikNominal(String(e.amount).replace('.', ',')), currency: e.currency, phase: e.phase!, categoryUid: e.categoryUid ?? '', date: e.date })
 
   return (
     <div className="px-5">
@@ -554,7 +549,7 @@ function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; 
         </Field>
         <Field label="Nominal">
           <div className="flex gap-2">
-            <input inputMode="decimal" className={inputClass} placeholder="0" value={d.amount} onChange={(e) => set({ amount: e.target.value })} />
+            <input inputMode="decimal" className={inputClass} placeholder="0" value={d.amount} onChange={(e) => set({ amount: ketikNominal(e.target.value) })} />
             <select className={`${inputClass} w-28`} value={d.currency} onChange={(e) => set({ currency: e.target.value as MataUang })} aria-label="Mata uang">
               <option value="IDR">IDR</option>
               <option value="SAR">SAR</option>

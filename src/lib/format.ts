@@ -39,3 +39,11 @@ export function parseAngka(v: string) {
   const n = Number(v.replace(/[^\d]/g, ''))
   return Number.isFinite(n) ? n : 0
 }
+
+/** Rapikan ketikan nominal jadi "1.000.000" (desimal pakai koma, maks 2 angka: "12,50"). */
+export function ketikNominal(v: string) {
+  const bersih = v.replace(/[^\d,]/g, '')
+  const [bulat = '', ...sisa] = bersih.split(',')
+  const angka = bulat.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return sisa.length ? `${angka || '0'},${sisa.join('').slice(0, 2)}` : angka
+}
