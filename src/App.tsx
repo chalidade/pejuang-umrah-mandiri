@@ -5,6 +5,7 @@ import Persiapan from './pages/Persiapan'
 import Biaya from './pages/Biaya'
 import { lazy, Suspense } from 'react'
 import Panduan, { IbadahDetail, TempatDetail, TipDetail } from './pages/Ibadah'
+import { CatatanDetail } from './pages/Catatan'
 const Kelola = lazy(() => import('./pages/Kelola'))
 const AdminLisensi = lazy(() => import('./pages/AdminLisensi'))
 const Privasi = lazy(() => import('./pages/Privasi'))
@@ -71,6 +72,7 @@ export default function App() {
           <Route path="ibadah/tempat/:id" element={<TempatDetail />} />
           <Route path="ibadah/tips/:id" element={<TipDetail />} />
           <Route path="ibadah/hitung" element={<Penghitung />} />
+          <Route path="ibadah/catatan/:uid" element={<CatatanDetail />} />
           <Route path="ibadah/:id" element={<IbadahDetail />} />
           <Route path="darurat" element={<Darurat />} />
           <Route path="pengaturan" element={<Pengaturan />} />

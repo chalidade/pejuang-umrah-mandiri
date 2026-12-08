@@ -6,26 +6,33 @@ import { useDipelajari } from '../lib/dipelajari'
 import { PageHeader, Tabs } from '../components/ui'
 import { Galeri, Pemutar, Thumb } from '../components/Media'
 import { ProdukList } from '../components/Produk'
+import { CatatanList } from './Catatan'
+import { adalahTim } from '../lib/tim'
 
-type Tab = 'ibadah' | 'destinasi' | 'tips'
+type Tab = 'ibadah' | 'destinasi' | 'tips' | 'catatan'
 const TAB_OPTIONS: { value: Tab; label: string }[] = [
   { value: 'ibadah', label: 'Ibadah' },
   { value: 'destinasi', label: 'Destinasi' },
   { value: 'tips', label: 'Tips' },
+  { value: 'catatan', label: 'Catatanku' },
 ]
 const card = 'rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]'
 
 export default function Panduan() {
   const [params, setParams] = useSearchParams()
   const raw = params.get('tab')
-  const tab: Tab = raw === 'destinasi' || raw === 'tips' ? raw : 'ibadah'
+  const tab: Tab = raw === 'destinasi' || raw === 'tips' || raw === 'catatan' ? raw : 'ibadah'
   return (
     <div>
-      <PageHeader title="Panduan" subtitle="Ibadah, tempat, dan tips. Tulisannya tetap bisa dibaca tanpa internet." />
+      <PageHeader title="Panduan" subtitle="Ibadah, tempat, tips, dan catatanmu sendiri. Tulisannya tetap bisa dibaca tanpa internet." />
       <Tabs value={tab} onChange={(v) => setParams(v === 'ibadah' ? {} : { tab: v }, { replace: true })} options={TAB_OPTIONS} />
       {tab === 'ibadah' && <IbadahList />}
       {tab === 'destinasi' && <Destinasi />}
       {tab === 'tips' && <TipsList />}
+      {tab === 'catatan' && <CatatanList />}
+      {tab === 'ibadah' && <div className="px-5"><TimTambah jenis="ibadah" label="materi ibadah" /></div>}
+      {tab === 'destinasi' && <div className="px-5"><TimTambah jenis="tempat" label="destinasi" /></div>}
+      {tab === 'tips' && <div className="px-5"><TimTambah jenis="tips" label="tips" /></div>}
     </div>
   )
 }
@@ -208,6 +215,7 @@ export function TempatDetail() {
   return (
     <article>
       <PageHeader title={t.nama} subtitle={`${t.kategori} · ${t.kota}`} back="/ibadah?tab=destinasi" />
+      <TimUbah jenis="tempat" id={t.id} />
       <div className="space-y-4 px-5">
         <Galeri media={t.media} />
         <Paragraf items={t.isi} />
@@ -240,6 +248,7 @@ export function TipDetail() {
   return (
     <article>
       <PageHeader title={t.judul} subtitle={t.ringkas} back="/ibadah?tab=tips" />
+      <TimUbah jenis="tips" id={t.id} />
       <div className="space-y-4 px-5">
         <Galeri media={t.media} />
         <Paragraf items={t.isi} />
@@ -267,6 +276,7 @@ export function IbadahDetail() {
   return (
     <article>
       <PageHeader title={s.judul} subtitle={s.ringkas} back="/ibadah" />
+      <TimUbah jenis="ibadah" id={s.id} />
       <div className="space-y-4 px-5">
         {utama && <Pemutar media={utama} />}
         <div className="flex flex-wrap gap-2 text-sm font-semibold">
@@ -307,5 +317,24 @@ export function IbadahDetail() {
         {next && <Berikutnya to={`/ibadah/${next.id}`} judul={next.judul} />}
       </div>
     </article>
+  )
+}
+
+/** Untuk HP tim: tombol langsung ke editor Kelola konten. */
+function TimUbah({ jenis, id }: { jenis: 'ibadah' | 'tempat' | 'tips'; id: string }) {
+  if (!adalahTim()) return null
+  return (
+    <div className="mx-5 mb-4 flex items-center justify-between gap-3 rounded-xl border border-dashed border-langit px-3.5 py-2.5 text-sm">
+      <span className="text-redup">Untuk tim</span>
+      <Link to={`/kelola?jenis=${jenis}&ubah=${encodeURIComponent(id)}`} className="font-semibold text-nabawi">Ubah, tambah media, atau hapus</Link>
+    </div>
+  )
+}
+function TimTambah({ jenis, label }: { jenis: 'ibadah' | 'tempat' | 'tips'; label: string }) {
+  if (!adalahTim()) return null
+  return (
+    <Link to={`/kelola?jenis=${jenis}&baru=1`} className="mt-4 block rounded-2xl border border-dashed border-langit px-4 py-3.5 text-center text-sm font-semibold text-nabawi">
+      + Tambah {label} (tim)
+    </Link>
   )
 }

@@ -63,6 +63,32 @@ export interface CostRow extends Synced {
   icon?: string
 }
 
+/** Media di catatan panduan pribadi: link (YouTube/TikTok/Instagram/foto https) atau berkas di HP ini. */
+export interface MediaCatatan {
+  url?: string // link https
+  mulai?: string // menit mulai video, mis. "1:06"
+  berkas?: string // kunci berkas lokal (tabel berkas), hanya ada di HP yang menambahkan
+  tipe?: 'foto' | 'video'
+}
+/** Catatan panduan pribadi (Catatanku). Ikut tersinkron; berkas foto/video dari HP tidak. */
+export interface CatatanPanduan extends Synced {
+  id?: number
+  judul: string
+  kategori: string
+  isi: string
+  media: MediaCatatan[]
+  maps?: string
+  order?: number
+  /** penanda kategori kosong (bukan catatan) */
+  kategoriSaja?: boolean
+}
+export interface BerkasLokal {
+  kunci: string
+  blob: Blob
+  tipe: 'foto' | 'video'
+  dibuat: number
+}
+
 export interface ChecklistItem extends Synced {
   id?: number
   group: string
@@ -114,6 +140,8 @@ export const db = new Dexie('umroh-mandiri') as Dexie & {
   trip: EntityTable<Trip, 'id'>
   steps: EntityTable<StepStatus, 'id'>
   checklist: EntityTable<ChecklistItem, 'id'>
+  catatan: EntityTable<CatatanPanduan, 'id'>
+  berkas: EntityTable<BerkasLokal, 'kunci'>
   expenses: EntityTable<Expense, 'id'>
   deposits: EntityTable<Deposit, 'id'>
   costs: EntityTable<CostRow, 'id'>
@@ -201,6 +229,9 @@ db.version(4)
       .toCollection()
       .modify((e) => Object.assign(e, normalizeExpense(e)))
   })
+// v5: catatan panduan pribadi + berkas foto/video lokal
+db.version(5).stores({ catatan: '++id, uid, kategori', berkas: 'kunci' })
+
 db.on('ready', async () => {
   if ((await db.categories.count()) === 0) await db.categories.bulkAdd(defaultCategories())
 })

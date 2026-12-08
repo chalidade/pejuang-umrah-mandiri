@@ -36,7 +36,7 @@ const SESI_HARI = 365
 const MAKS_ANGGOTA = 6
 const MAKS_KIRIM = 300
 const MAKS_REKAMAN = 20_000 // karakter per catatan
-const TABEL_GRUP = ['trip', 'steps', 'checklist', 'expenses', 'deposits', 'costs', 'categories']
+const TABEL_GRUP = ['trip', 'steps', 'checklist', 'expenses', 'deposits', 'costs', 'categories', 'catatan']
 const MAKS_CADANGAN = 1_000_000 // karakter
 const SKEMA = [
   `CREATE TABLE IF NOT EXISTS lisensi (kunci TEXT PRIMARY KEY, nama TEXT NOT NULL, kontak TEXT, catatan TEXT, dibuat INTEGER NOT NULL, dicabut INTEGER, alasan TEXT)`,

@@ -64,7 +64,7 @@ function daftar(isi: Isi): Rek[] {
   for (const s of isi.steps) if (s.updatedAt) out.push({ tabel: 'steps', uid: s.id, data: s as unknown as Record<string, unknown>, diperbarui: s.updatedAt })
   const tab = (tabel: string, xs: { uid: string; updatedAt: number }[] | undefined) =>
     (xs ?? []).forEach((r) => out.push({ tabel, uid: r.uid, data: r as unknown as Record<string, unknown>, diperbarui: r.updatedAt }))
-  tab('checklist', isi.checklist); tab('expenses', isi.expenses); tab('deposits', isi.deposits); tab('costs', isi.costs); tab('categories', isi.categories)
+  tab('checklist', isi.checklist); tab('expenses', isi.expenses); tab('deposits', isi.deposits); tab('costs', isi.costs); tab('categories', isi.categories); tab('catatan', isi.catatan)
   return out
 }
 function hash(s: string) {
@@ -117,6 +117,9 @@ function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { a
     }
     case 'costs':
       return { aksi, ringkas: hapus ? `menghapus pos biaya ${q(d.label)}` : baru && !d.hemat && !d.nyaman ? `menambah pos biaya ${q(d.label)}` : `mengubah biaya ${q(d.label)}` }
+    case 'catatan':
+      if (d.kategoriSaja) return { aksi, ringkas: hapus ? `menghapus kategori panduan ${q(d.kategori)}` : baru ? `menambah kategori panduan ${q(d.kategori)}` : `mengubah kategori panduan ${q(d.kategori)}` }
+      return { aksi, ringkas: hapus ? `menghapus catatan ${q(d.judul)}` : baru ? `menambah catatan panduan ${q(d.judul)}` : `mengubah catatan ${q(d.judul)}` }
     case 'categories':
       return { aksi, ringkas: hapus ? `menghapus kategori ${q(d.name)}` : baru ? `menambah kategori ${q(d.name)}` : `mengubah kategori ${q(d.name)}` }
   }
@@ -234,7 +237,7 @@ export function mulaiOtomatisGrup() {
   window.addEventListener('online', coba)
   // perubahan lokal -> kirim beberapa detik kemudian
   const picu = () => { if (henti || !bisa()) return; clearTimeout(jeda); jeda = setTimeout(() => void sinkronGrup(), KIRIM_JEDA) }
-  for (const t of [db.trip, db.steps, db.checklist, db.expenses, db.deposits, db.costs, db.categories]) {
+  for (const t of [db.trip, db.steps, db.checklist, db.expenses, db.deposits, db.costs, db.categories, db.catatan]) {
     t.hook('creating', () => { picu() })
     t.hook('updating', () => { picu() })
     t.hook('deleting', () => { picu() })

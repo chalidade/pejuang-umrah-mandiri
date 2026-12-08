@@ -150,8 +150,17 @@ function Daftar({ konten: k, labelSimpan, unggah, onSimpan, onHapus, onKategori 
   onHapus: (jenis: Jenis, i: number) => void
   onKategori?: () => void
 }) {
-  const [tab, setTab] = useState<Jenis>('ibadah')
-  const [edit, setEdit] = useState<EditTarget>(null)
+  // Dari tombol tim di Panduan: /kelola?jenis=tempat&ubah=<id> atau &baru=1
+  const [awal] = useState(() => {
+    const q = new URLSearchParams(window.location.hash.split('?')[1] ?? window.location.search)
+    const j = q.get('jenis') as Jenis | null
+    if (!j || !(['ibadah', 'tempat', 'tips', 'perlengkapan'] as string[]).includes(j)) return null
+    const id = q.get('ubah')
+    const i = id ? ((k[j] ?? []) as { id?: string }[]).findIndex((x) => x.id === id) : -1
+    return { jenis: j, edit: q.get('baru') ? { jenis: j, i: null } : i >= 0 ? { jenis: j, i } : null }
+  })
+  const [tab, setTab] = useState<Jenis>(awal?.jenis ?? 'ibadah')
+  const [edit, setEdit] = useState<EditTarget>(awal?.edit ?? null)
   const items = (k[tab] ?? []) as Item[]
   const sub = (t: Item) => ('url' in t ? [namaToko(t.url) ?? 'Link belum benar', t.harga, t.checklist && `checklist: ${t.checklist}`].filter(Boolean).join(' · ')
     : 'kota' in t ? `${t.kategori} · ${t.kota}` : 'doa' in t ? t.kategori : t.ringkas)

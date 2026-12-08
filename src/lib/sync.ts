@@ -1,7 +1,7 @@
 // Sinkronisasi tanpa server: seluruh data perjalanan dikemas jadi satu "kode" teks
 // yang dikirim lewat WhatsApp atau aplikasi lain, lalu digabung di perangkat partner.
 // Aturan gabung: per catatan, perubahan paling baru yang menang (last-write-wins).
-import { db, getTrip, normalizeExpense, type Category, type ChecklistItem, type CostRow, type Deposit, type Expense, type StepStatus, type Trip } from '../db'
+import { db, getTrip, normalizeExpense, type Category, type ChecklistItem, type CostRow, type Deposit, type Expense, type StepStatus, type Trip, type CatatanPanduan } from '../db'
 import { defaultCostRows } from '../data/costs'
 
 const VERSION = 1
@@ -25,6 +25,7 @@ interface Payload {
   deposits: Deposit[]
   costs?: CostRow[]
   categories?: Category[]
+  catatan?: CatatanPanduan[]
 }
 
 export interface MergeResult {
@@ -63,6 +64,7 @@ export async function kemas(mode: Mode = 'bagi'): Promise<Omit<Payload, 'at'>> {
     deposits: strip(await db.deposits.toArray()),
     costs: strip((await db.costs.toArray()).filter((c) => c.updatedAt > 0)),
     categories: strip((await db.categories.toArray()).filter((c) => c.updatedAt > 0)),
+    catatan: strip(await db.catatan.toArray()),
   }
 }
 
@@ -99,7 +101,7 @@ export async function gabungIsi(remoteIn: IsiSebagian, mode: Mode = 'bagi'): Pro
   const fields = fieldsFor(mode)
   const res: MergeResult = { added: 0, updated: 0, removed: 0 }
 
-  await db.transaction('rw', [db.trip, db.steps, db.checklist, db.expenses, db.deposits, db.costs, db.categories], async () => {
+  await db.transaction('rw', [db.trip, db.steps, db.checklist, db.expenses, db.deposits, db.costs, db.categories, db.catatan], async () => {
     const local = await getTrip()
     if ((remote.trip.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
       const next: Trip = { ...local }
@@ -118,7 +120,7 @@ export async function gabungIsi(remoteIn: IsiSebagian, mode: Mode = 'bagi'): Pro
       }
     }
 
-    const mergeTable = async <T extends { id?: number; uid: string; updatedAt: number; deleted?: boolean }>(name: 'checklist' | 'expenses' | 'deposits' | 'costs' | 'categories', rows: T[]) => {
+    const mergeTable = async <T extends { id?: number; uid: string; updatedAt: number; deleted?: boolean }>(name: 'checklist' | 'expenses' | 'deposits' | 'costs' | 'categories' | 'catatan', rows: T[]) => {
       const table = db[name] as unknown as import('dexie').Table<T, number>
       const byUid = new Map((await table.toArray()).map((r) => [r.uid, r]))
       for (const r of rows ?? []) {
@@ -137,6 +139,7 @@ export async function gabungIsi(remoteIn: IsiSebagian, mode: Mode = 'bagi'): Pro
     await mergeTable('expenses', remote.expenses.map(normalizeExpense))
     await mergeTable('deposits', remote.deposits)
     if (remote.categories?.length) await mergeTable('categories', remote.categories)
+    if (remote.catatan?.length) await mergeTable('catatan', remote.catatan)
     if (remote.costs?.length) {
       // pastikan pos bawaan sudah ada sebelum digabung
       if ((await db.costs.count()) === 0) await db.costs.bulkAdd(defaultCostRows())
