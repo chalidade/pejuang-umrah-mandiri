@@ -14,6 +14,8 @@ export interface Trip {
   onboarded?: boolean // sudah melewati layar Mulai
   departDate?: string // YYYY-MM-DD
   returnDate?: string
+  /** lama perjalanan (hari) kalau tanggal pulang belum diisi */
+  lamaHari?: number
   travelers: number
   savingsTarget: number // IDR
   sarRate: number // IDR per 1 SAR
@@ -60,6 +62,8 @@ export interface ChecklistItem extends Synced {
   custom?: boolean
   /** urutan di dalam kelompok (kosong = urutan bawaan) */
   order?: number
+  /** penanda kelompok kosong (bukan barang): menjaga kelompok tetap tampil walau belum ada barangnya */
+  kelompok?: boolean
 }
 
 /** Kategori lama (v1–v3), tetap dibaca untuk data dan sync lama. */

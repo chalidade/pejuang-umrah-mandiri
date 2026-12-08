@@ -1,6 +1,6 @@
 import { ProKartu } from '../components/Pro'
 import { GRATIS, useLisensi } from '../lib/lisensi'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, defaultUid, newUid, softDelete, stamp } from '../db'
 import { DEFAULT_CHECKLIST } from '../data/checklist'
@@ -9,7 +9,6 @@ import { BeliKecil, ProdukList } from '../components/Produk'
 
 const BELI = new Map(PERLENGKAPAN.filter((p) => p.checklist).map((p) => [p.checklist!.toLowerCase(), p]))
 import { useStepList, useSteps, type StepItem } from '../lib/hooks'
-import RemoveButton from '../components/RemoveButton'
 import { DaftarUrut, Pegang, TombolUbah } from '../components/Urut'
 import type { ChecklistItem } from '../db'
 import Sheet from '../components/Sheet'
@@ -219,6 +218,9 @@ function Barang() {
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [ubahBarang, setUbahBarang] = useState<ChecklistItem | null>(null)
+  const [kelompokBaru, setKelompokBaru] = useState('')
+  const [pesanKelompok, setPesanKelompok] = useState('')
+  const inputBarang = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (all && all.length === 0) {
@@ -227,9 +229,10 @@ function Barang() {
   }, [all])
 
   if (!all) return null
-  const items = all.filter((i) => !i.deleted)
-  // Kelompok = yang masih punya barang, urut sesuai bawaan lalu buatan sendiri
-  const groups = Array.from(new Set([...Object.keys(DEFAULT_CHECKLIST), ...items.map((i) => i.group)])).filter((g) => items.some((i) => i.group === g))
+  const aktif = all.filter((i) => !i.deleted)
+  const items = aktif.filter((i) => !i.kelompok)
+  // Kelompok = yang punya barang atau dibuat kosong, urut sesuai bawaan lalu buatan sendiri
+  const groups = Array.from(new Set([...Object.keys(DEFAULT_CHECKLIST), ...aktif.map((i) => i.group)])).filter((g) => aktif.some((i) => i.group === g))
   // urutan dalam kelompok: yang diatur pengguna, lalu urutan bawaan, lalu barang tambahan sesuai waktu dibuat
   const kunciUrut = (it: ChecklistItem) => {
     if (it.order != null) return it.order
@@ -256,6 +259,22 @@ function Barang() {
     await db.checklist.add({ group: g, label: draft.trim(), done: false, custom: true, ...stamp() })
     setGroup(g)
     setDraft('')
+  }
+
+  const tambahKelompok = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const nama = kelompokBaru.trim()
+    if (!nama) return
+    if (groups.some((g) => g.toLowerCase() === nama.toLowerCase())) { setPesanKelompok(`Kelompok "${nama}" sudah ada.`); return }
+    await db.checklist.add({ group: nama, label: '', done: false, custom: true, kelompok: true, ...stamp() })
+    setKelompokBaru('')
+    setPesanKelompok('')
+    setGroup(nama)
+  }
+  const isiKelompok = (g: string) => {
+    setGroup(g)
+    inputBarang.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setTimeout(() => inputBarang.current?.focus({ preventScroll: true }), 350)
   }
 
   const rename = async () => {
@@ -304,7 +323,7 @@ function Barang() {
                   </button>
                 </form>
               ) : (
-                <div className="mb-2 flex items-center gap-1">
+                <div className="mb-2 flex flex-wrap items-center gap-1">
                   <button onClick={() => setRenaming({ from: g, to: g })} className="flex min-w-0 items-center gap-1.5 text-left font-bold" aria-label={`Ganti nama kelompok ${g}`}>
                     <span className="truncate">{g}</span>
                     <svg className="shrink-0 text-[#93a0b8]" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -314,8 +333,8 @@ function Barang() {
                   <span className="ml-1 text-xs text-redup tabular-nums">{list.length}</span>
                   <span className="flex-1" />
                   {deleting === g ? (
-                    <span className="flex items-center gap-2 text-sm">
-                      <span className="text-redup">Hapus {list.length} barang?</span>
+                    <span className="flex basis-full items-center justify-end gap-3 rounded-xl bg-bata/10 px-3 py-2 text-sm">
+                      <span className="mr-auto text-tinta">{list.length ? `Hapus kelompok & ${list.length} barang?` : 'Hapus kelompok ini?'}</span>
                       <button onClick={() => removeGroup(g)} className="font-bold text-bata">
                         Hapus
                       </button>
@@ -324,10 +343,20 @@ function Barang() {
                       </button>
                     </span>
                   ) : (
-                    <RemoveButton label={`kelompok ${g}`} onClick={() => setDeleting(g)} />
+                    <button onClick={() => setDeleting(g)} aria-label={`Hapus kelompok ${g}`} className="grid h-9 w-9 place-items-center rounded-full text-[#93a0b8] hover:bg-bata/10 hover:text-bata">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+                      </svg>
+                    </button>
                   )}
                 </div>
               )}
+              {list.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-garis bg-white/60 px-4 py-4 text-sm">
+                  <p className="text-redup">Belum ada barang di kelompok ini.</p>
+                  <button onClick={() => isiKelompok(g)} className="mt-1.5 font-semibold text-nabawi">+ Tambah barang ke {g}</button>
+                </div>
+              ) : (
               <DaftarUrut items={list} idOf={(it) => String(it.id)} onUrut={urutkan}
                 className="divide-y divide-batu rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]"
                 itemClass="flex items-center gap-1 bg-white py-1 pr-1 pl-2 first:rounded-t-2xl last:rounded-b-2xl"
@@ -343,6 +372,7 @@ function Barang() {
                   </>
                 )}
               />
+              )}
             </div>
           )
         })}
@@ -351,7 +381,7 @@ function Barang() {
       <form onSubmit={add} className="mt-6 rounded-2xl bg-white p-4 border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
         <h2 className="mb-3 font-bold">Tambah barang</h2>
         <div className="space-y-2">
-          <input className={inputClass} placeholder="Contoh: payung lipat" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Nama barang" />
+          <input ref={inputBarang} className={inputClass} placeholder="Contoh: kain ihram" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Nama barang" />
           <div className="flex gap-2">
             <input className={inputClass} placeholder="Kelompok, pilih atau tulis baru" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kelompok" />
             <button type="submit" disabled={!draft.trim() || !typed} className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white disabled:opacity-40">
@@ -375,6 +405,15 @@ function Barang() {
             </div>
           )}
         </div>
+      </form>
+      <form onSubmit={tambahKelompok} className="mt-4 rounded-2xl bg-white p-4 border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
+        <h2 className="font-bold">Tambah kelompok</h2>
+        <p className="mb-3 text-sm text-redup">Buat kelompok dulu, barangnya bisa ditambah belakangan.</p>
+        <div className="flex gap-2">
+          <input className={inputClass} placeholder="Contoh: Obat-obatan" value={kelompokBaru} onChange={(e) => { setKelompokBaru(e.target.value); setPesanKelompok('') }} aria-label="Nama kelompok baru" />
+          <button type="submit" disabled={!kelompokBaru.trim()} className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white disabled:opacity-40">Tambah</button>
+        </div>
+        {pesanKelompok && <p role="alert" className="mt-2 text-sm text-bata">{pesanKelompok}</p>}
       </form>
       <div className="mt-6">
         <ProdukList items={PERLENGKAPAN} judul="Belanja perlengkapan" />

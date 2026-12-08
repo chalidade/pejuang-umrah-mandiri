@@ -83,7 +83,7 @@ const hanyaUrutan = (lama: string | undefined, baru: string) => !!lama && lama.i
 // ── Kalimat riwayat ───────────────────────────────────────────────────────
 const LABEL_TRIP: Record<string, string> = {
   name: 'nama perjalanan', departDate: 'tanggal berangkat', returnDate: 'tanggal pulang', travelers: 'jumlah jamaah',
-  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah',
+  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah', lamaHari: 'lama perjalanan',
 }
 const q = (s: unknown) => `"${String(s ?? '').slice(0, 60)}"`
 function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { aksi: string; ringkas: string } {
@@ -102,6 +102,7 @@ function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { a
       return { aksi, ringkas: d.done ? `menandai ${q(judul)} selesai` : `memperbarui langkah ${q(judul)}` }
     }
     case 'checklist':
+      if (d.kelompok) return { aksi, ringkas: hapus ? `menghapus kelompok ${q(d.group)}` : baru ? `menambah kelompok ${q(d.group)}` : `mengubah kelompok ${q(d.group)}` }
       if (hapus) return { aksi, ringkas: `menghapus barang ${q(d.label)}` }
       if (d.custom && baru) return { aksi, ringkas: `menambah barang ${q(d.label)}` }
       return { aksi, ringkas: d.done ? `mencentang ${q(d.label)}` : `membatalkan centang ${q(d.label)}` }

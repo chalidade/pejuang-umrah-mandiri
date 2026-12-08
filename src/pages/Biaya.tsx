@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, normalizeExpense, saveTrip, softDelete, stamp, type Category, type CostKind, type CostRow, type ExpensePhase } from '../db'
 import { costTotal, defaultCostRows, type Profile } from '../data/costs'
@@ -37,7 +37,20 @@ export default function Biaya() {
   )
 }
 
-const SHADES = ['#1857F0', '#5B8BFF', '#9DBBFF', '#FFB423', '#CFE0FF', '#7FA4FF', '#E3E9F4']
+// warna pos biaya: sama dengan warna ikon kategori yang cocok dengan namanya, lalu warna cadangan yang belum terpakai
+const WARNA_CADANGAN = ['#1857F0', '#0E7C86', '#5B4BDB', '#C7731A', '#D23A6E', '#1F8A5B', '#D6453A', '#3A86A8', '#8A5A2B', '#DB4C8C', '#2D7D46', '#66748F']
+function warnaPos<T extends { label: string }>(rows: T[]): string[] {
+  const dipakai = new Set<string>()
+  return rows.map((r) => {
+    const k = kunciIkon({ uid: '', name: r.label })
+    let w = k !== 'lainnya' ? warnaIkon(k) : ''
+    if (!w || dipakai.has(w)) w = WARNA_CADANGAN.find((x) => !dipakai.has(x)) ?? WARNA_CADANGAN[dipakai.size % WARNA_CADANGAN.length]
+    dipakai.add(w)
+    return w
+  })
+}
+const tambahHari = (iso: string, n: number) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10)
+const tglPendek = (iso: string) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
 
 const KIND_LABEL: Record<CostKind, string> = { sekali: 'Sekali bayar', malam: 'Per malam', hari: 'Per hari' }
 // Versi sebelumnya menyimpan nama cara hitung sebagai keterangan pos baru; anggap kosong.
@@ -46,11 +59,28 @@ const cleanHint = (h: string) => (Object.values(KIND_LABEL).includes(h) ? '' : h
 function Kalkulator() {
   const trip = useTrip()
   const [profile, setProfile] = useState<Profile>('hemat')
+  // Lama perjalanan & jumlah orang diambil dari Pengaturan (tanggal berangkat–pulang, jumlah jamaah) dan ikut disimpan di sana.
+  const hariTanggal = trip.departDate && trip.returnDate ? Math.round((Date.parse(trip.returnDate) - Date.parse(trip.departDate)) / 864e5) + 1 : undefined
+  const daysSaved = Math.min(Math.max(hariTanggal && hariTanggal > 0 ? hariTanggal : trip.lamaHari ?? 9, 1), 90)
+  const peopleSaved = Math.min(Math.max(trip.travelers || 1, 1), 50)
   // Disimpan sebagai teks supaya kolom boleh kosong sementara saat diketik
-  const [daysText, setDaysText] = useState('9')
-  const [peopleText, setPeopleText] = useState('1')
-  const days = Math.min(Math.max(Number(daysText) || 1, 1), 90)
-  const people = Math.min(Math.max(Number(peopleText) || 1, 1), 50)
+  const [daysText, setDaysText] = useState(String(daysSaved))
+  const [peopleText, setPeopleText] = useState(String(peopleSaved))
+  useEffect(() => { setDaysText((t) => (t === '' || Number(t) === daysSaved ? t : String(daysSaved))) }, [daysSaved])
+  useEffect(() => { setPeopleText((t) => (t === '' || Number(t) === peopleSaved ? t : String(peopleSaved))) }, [peopleSaved])
+  const days = Math.min(Math.max(Number(daysText) || daysSaved, 1), 90)
+  const people = Math.min(Math.max(Number(peopleText) || peopleSaved, 1), 50)
+  const ubahHari = (v: string) => {
+    setDaysText(v)
+    const n = Number(v)
+    if (!(n >= 1 && n <= 90) || n === daysSaved) return
+    void saveTrip(trip.departDate ? { returnDate: tambahHari(trip.departDate, n - 1) } : { lamaHari: n })
+  }
+  const ubahOrang = (v: string) => {
+    setPeopleText(v)
+    const n = Number(v)
+    if (n >= 1 && n <= 50 && n !== peopleSaved) void saveTrip({ travelers: n })
+  }
   const [saved, setSaved] = useState(false)
   const [nl, setNl] = useState('')
   const [na, setNa] = useState('')
@@ -63,13 +93,14 @@ function Kalkulator() {
     if (all && all.length === 0) db.costs.bulkAdd(defaultCostRows())
   }, [all])
 
-  const rows = (all ?? [])
-    .filter((c) => !c.deleted)
+  const aktif = (all ?? []).filter((c) => !c.deleted)
+  const warna = warnaPos(aktif)
+  const rows = aktif
     .map((c, i) => ({
       ...c,
       unit: c[profile],
       total: costTotal(c.kind, c[profile], days),
-      color: SHADES[i % SHADES.length],
+      color: warna[i],
       sub: [cleanHint(c.hint), c.kind === 'malam' ? `${days - 1} malam` : c.kind === 'hari' ? `${days} hari` : ''].filter(Boolean).join(', '),
     }))
   const perPerson = rows.reduce((a, r) => a + r.total, 0)
@@ -117,12 +148,17 @@ function Kalkulator() {
 
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Field label="Lama perjalanan">
-          <NumberUnit value={daysText} onChange={setDaysText} unit="hari" label="Lama perjalanan dalam hari" />
+          <NumberUnit value={daysText} onChange={ubahHari} unit="hari" label="Lama perjalanan dalam hari" />
         </Field>
         <Field label="Jumlah orang">
-          <NumberUnit value={peopleText} onChange={setPeopleText} unit="orang" label="Jumlah orang" />
+          <NumberUnit value={peopleText} onChange={ubahOrang} unit="orang" label="Jumlah orang" />
         </Field>
       </div>
+      <p className="mt-1.5 text-xs text-redup">
+        {trip.departDate && trip.returnDate
+          ? <>Sesuai tanggal di <Link to="/pengaturan" className="font-semibold text-nabawi underline">Pengaturan</Link>: {tglPendek(trip.departDate)} sampai {tglPendek(trip.returnDate)}.</>
+          : <>Isi tanggal berangkat dan pulang di <Link to="/pengaturan" className="font-semibold text-nabawi underline">Pengaturan</Link> supaya lama perjalanan terhitung otomatis.</>}
+      </p>
 
       <p className="tulis mt-5 mr-1 flex items-end justify-end gap-1.5 text-[1.45rem]" aria-hidden>
         angkanya bisa kamu ganti
