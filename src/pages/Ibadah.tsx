@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { IBADAH, KATEGORI_IBADAH, TEMPAT, TIPS, REKOM_NOTE, REVIEW_NOTE } from '../data/konten'
-import { KATEGORI_LIST, KOTA_LIST, formatMenit, infoMedia, mapsUrl, type Kota } from '../lib/konten'
+import { IBADAH, KATEGORI_IBADAH, TEMPAT, TIPS, REKOM_NOTE } from '../data/konten'
+import { Kotak, KepalaKategori, ikonDari, URUTAN_WARNA } from '../components/Kotak'
+import { KATEGORI_LIST, KOTA_LIST, formatMenit, infoMedia, mapsUrl } from '../lib/konten'
 import { useDipelajari } from '../lib/dipelajari'
 import { PageHeader, Tabs } from '../components/ui'
 import { Galeri, Pemutar, Thumb } from '../components/Media'
@@ -22,20 +22,25 @@ export default function Panduan() {
   const [params, setParams] = useSearchParams()
   const raw = params.get('tab')
   const tab: Tab = raw === 'destinasi' || raw === 'tips' || raw === 'catatan' ? raw : 'ibadah'
+  const kat = params.get('kat') ?? ''
+  // buka/tutup kategori: pakai riwayat, supaya tombol kembali HP menutup kategori
+  const buka = (k: string) => setParams({ ...(tab === 'ibadah' ? {} : { tab }), kat: k })
+  const tutup = () => setParams(tab === 'ibadah' ? {} : { tab }, { replace: true })
   return (
-    <div>
+    <div className="pb-6">
       <PageHeader title="Panduan" subtitle="Ibadah, tempat, tips, dan catatanmu sendiri. Tulisannya tetap bisa dibaca tanpa internet." />
       <Tabs value={tab} onChange={(v) => setParams(v === 'ibadah' ? {} : { tab: v }, { replace: true })} options={TAB_OPTIONS} />
-      {tab === 'ibadah' && <IbadahList />}
-      {tab === 'destinasi' && <Destinasi />}
+      {tab === 'ibadah' && <IbadahList kat={kat} buka={buka} tutup={tutup} />}
+      {tab === 'destinasi' && <Destinasi kat={kat} buka={buka} tutup={tutup} />}
       {tab === 'tips' && <TipsList />}
-      {tab === 'catatan' && <CatatanList />}
+      {tab === 'catatan' && <CatatanList kat={kat} buka={buka} tutup={tutup} />}
       {tab === 'ibadah' && <div className="px-5"><TimTambah jenis="ibadah" label="materi ibadah" /></div>}
       {tab === 'destinasi' && <div className="px-5"><TimTambah jenis="tempat" label="destinasi" /></div>}
       {tab === 'tips' && <div className="px-5"><TimTambah jenis="tips" label="tips" /></div>}
     </div>
   )
 }
+type Buka = { kat: string; buka: (k: string) => void; tutup: () => void }
 
 function Centang() {
   return (
@@ -45,8 +50,40 @@ function Centang() {
   )
 }
 
-function IbadahList() {
+function IbadahList({ kat, buka, tutup }: Buka) {
   const { sudah } = useDipelajari()
+  const kategori = KATEGORI_IBADAH.filter((k) => IBADAH.some((x) => x.kategori === k))
+  if (kat && kategori.includes(kat)) {
+    const items = IBADAH.filter((x) => x.kategori === kat)
+    const n = items.filter((x) => sudah(x.id)).length
+    return (
+      <div className="px-5">
+        <KepalaKategori judul={kat} sub={`${n} dari ${items.length} materi sudah dipelajari`} kembali={tutup} />
+        <ol className="space-y-2">
+          {items.map((s, i) => {
+            const ok = sudah(s.id)
+            const video = s.media.find((m) => infoMedia(m))
+            return (
+              <li key={s.id}>
+                <Link to={`/ibadah/${s.id}`} className={`flex items-center gap-3 p-3 ${card}`}>
+                  {video && <Thumb media={video} className="h-[68px] w-[110px]" />}
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums ${ok ? 'bg-nabawi text-white' : 'bg-nabawi-muda text-nabawi'}`} aria-label={ok ? 'Sudah dipelajari' : undefined}>
+                    {ok ? <Centang /> : i + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold leading-snug">{s.judul}</span>
+                    <span className="block text-sm text-redup">
+                      {video && infoMedia(video)!.mulai > 0 ? `Mulai dari menit ${formatMenit(infoMedia(video)!.mulai)}` : s.ringkas}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    )
+  }
   const total = IBADAH.length
   const selesai = IBADAH.filter((x) => sudah(x.id)).length
   return (
@@ -61,7 +98,7 @@ function IbadahList() {
         </div>
       </Link>
 
-      <div className={`mt-4 p-4 ${card}`}>
+      <div className={`mt-3 p-4 ${card}`}>
         <div className="flex items-baseline justify-between">
           <p className="font-semibold">Progres belajar</p>
           <p className="text-sm font-semibold text-nabawi tabular-nums">{selesai} dari {total} materi</p>
@@ -71,44 +108,22 @@ function IbadahList() {
         </div>
       </div>
 
-      <p className="mt-4 rounded-xl border border-emas/40 bg-emas-muda px-3 py-2.5 text-sm">{REVIEW_NOTE}</p>
-
-      {KATEGORI_IBADAH.map((kat) => {
-        const items = IBADAH.filter((x) => x.kategori === kat)
-        if (!items.length) return null
-        return (
-          <section key={kat}>
-            <h2 className="mt-6 mb-3 text-lg font-bold tracking-tight">{kat}</h2>
-            <ol className="space-y-2">
-              {items.map((s, i) => {
-                const ok = sudah(s.id)
-                const video = s.media.find((m) => infoMedia(m))
-                return (
-                  <li key={s.id}>
-                    <Link to={`/ibadah/${s.id}`} className={`flex items-center gap-3 p-3 ${card}`}>
-                      {video && <Thumb media={video} className="h-[68px] w-[110px]" />}
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums ${ok ? 'bg-nabawi text-white' : 'bg-nabawi-muda text-nabawi'}`} aria-label={ok ? 'Sudah dipelajari' : undefined}>
-                        {ok ? <Centang /> : i + 1}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-semibold leading-snug">{s.judul}</span>
-                        <span className="block text-sm text-redup">
-                          {video && infoMedia(video)!.mulai > 0 ? `Mulai dari menit ${formatMenit(infoMedia(video)!.mulai)}` : s.ringkas}
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                )
-              })}
-            </ol>
-          </section>
-        )
-      })}
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        {kategori.map((k, i) => {
+          const items = IBADAH.filter((x) => x.kategori === k)
+          const n = items.filter((x) => sudah(x.id)).length
+          return (
+            <Kotak key={k} onClick={() => buka(k)} judul={k} ikon={ikonDari(k, i)} sub={`${items.length} materi${n ? `, ${n} selesai` : ''}`}>
+              <span className="mt-2 block h-1 overflow-hidden rounded-full bg-white/80" aria-hidden>
+                <span className="block h-full rounded-full bg-nabawi" style={{ width: `${(n / items.length) * 100}%` }} />
+              </span>
+            </Kotak>
+          )
+        })}
+      </div>
     </div>
   )
 }
-
-const DOT: Record<string, string> = { Ziarah: 'bg-nabawi', Kuliner: 'bg-bata', Belanja: 'bg-emas' }
 
 function Baris({ to, judul, ringkas, media }: { to: string; judul: string; ringkas: string; media?: { url: string; mulai?: string } }) {
   return (
@@ -122,43 +137,43 @@ function Baris({ to, judul, ringkas, media }: { to: string; judul: string; ringk
   )
 }
 
-function Destinasi() {
-  const [kota, setKota] = useState<'Semua' | Kota>('Semua')
-  const list = TEMPAT.filter((t) => kota === 'Semua' || t.kota === kota)
+function Destinasi({ kat, buka, tutup }: Buka) {
+  const kategori = KATEGORI_LIST.filter((k) => TEMPAT.some((t) => t.kategori === k))
+  if (kat && kategori.includes(kat as typeof KATEGORI_LIST[number])) {
+    const items = TEMPAT.filter((t) => t.kategori === kat)
+    return (
+      <div className="px-5">
+        <KepalaKategori judul={kat} sub={`${items.length} tempat di Makkah dan Madinah`} kembali={tutup} />
+        {KOTA_LIST.map((kota) => {
+          const xs = items.filter((t) => t.kota === kota)
+          if (!xs.length) return null
+          return (
+            <section key={kota} className="mt-4 first:mt-0">
+              <h3 className="mb-2 text-sm font-bold text-redup">{kota}</h3>
+              <ul className={`divide-y divide-batu ${card}`}>
+                {xs.map((t) => (
+                  <li key={t.id}>
+                    <Baris to={`/ibadah/tempat/${t.id}`} judul={t.nama} ringkas={t.ringkas} media={t.media.find((m) => infoMedia(m))} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+        <p className="mt-4 text-xs text-redup">{REKOM_NOTE}</p>
+      </div>
+    )
+  }
   return (
     <div className="px-5">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih kota">
-        {(['Semua', ...KOTA_LIST] as const).map((k) => (
-          <button
-            key={k}
-            onClick={() => setKota(k)}
-            aria-pressed={kota === k}
-            className={`rounded-full border px-4 py-2 text-sm font-semibold ${kota === k ? 'border-nabawi bg-nabawi text-white' : 'border-garis bg-white text-tinta'}`}
-          >
-            {k}
-          </button>
-        ))}
+      <div className="grid grid-cols-2 gap-3">
+        {kategori.map((k, i) => {
+          const items = TEMPAT.filter((t) => t.kategori === k)
+          const kota = KOTA_LIST.filter((c) => items.some((t) => t.kota === c))
+          return <Kotak key={k} onClick={() => buka(k)} judul={k} ikon={ikonDari(k, i)} sub={`${items.length} tempat · ${kota.join(' & ')}`} />
+        })}
       </div>
-      <p className="mt-4 rounded-xl border border-emas/40 bg-emas-muda px-3 py-2.5 text-sm">{REKOM_NOTE}</p>
-      {KATEGORI_LIST.map((kat) => {
-        const items = list.filter((t) => t.kategori === kat)
-        if (!items.length) return null
-        return (
-          <section key={kat}>
-            <h2 className="mt-6 mb-3 flex items-center gap-2 text-lg font-bold tracking-tight">
-              <span className={`h-2.5 w-2.5 rounded-full ${DOT[kat]}`} aria-hidden />
-              {kat}
-            </h2>
-            <ul className={`divide-y divide-batu ${card}`}>
-              {items.map((t) => (
-                <li key={t.id}>
-                  <Baris to={`/ibadah/tempat/${t.id}`} judul={t.nama} ringkas={t.ringkas} media={t.media.find((m) => infoMedia(m))} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
+      <p className="mt-4 text-xs text-redup">{REKOM_NOTE}</p>
     </div>
   )
 }
@@ -166,14 +181,12 @@ function Destinasi() {
 function TipsList() {
   return (
     <div className="px-5">
-      <p className="rounded-xl border border-emas/40 bg-emas-muda px-3 py-2.5 text-sm">{REKOM_NOTE}</p>
-      <ul className={`mt-4 divide-y divide-batu ${card}`}>
-        {TIPS.map((t) => (
-          <li key={t.id}>
-            <Baris to={`/ibadah/tips/${t.id}`} judul={t.judul} ringkas={t.ringkas} media={t.media.find((m) => infoMedia(m))} />
-          </li>
+      <div className="grid grid-cols-2 gap-3">
+        {TIPS.map((t, i) => (
+          <Kotak key={t.id} to={`/ibadah/tips/${t.id}`} judul={t.judul} ikon="lampu" warna={URUTAN_WARNA[i % URUTAN_WARNA.length]} />
         ))}
-      </ul>
+      </div>
+      <p className="mt-4 text-xs text-redup">{REKOM_NOTE}</p>
     </div>
   )
 }
@@ -214,7 +227,7 @@ export function TempatDetail() {
   if (!t) return <PageHeader title="Tempat tidak ditemukan" back="/ibadah?tab=destinasi" />
   return (
     <article>
-      <PageHeader title={t.nama} subtitle={`${t.kategori} · ${t.kota}`} back="/ibadah?tab=destinasi" />
+      <PageHeader title={t.nama} subtitle={`${t.kategori} · ${t.kota}`} back={`/ibadah?tab=destinasi&kat=${encodeURIComponent(t.kategori)}`} />
       <TimUbah jenis="tempat" id={t.id} />
       <div className="space-y-4 px-5">
         <Galeri media={t.media} />
@@ -275,7 +288,7 @@ export function IbadahDetail() {
 
   return (
     <article>
-      <PageHeader title={s.judul} subtitle={s.ringkas} back="/ibadah" />
+      <PageHeader title={s.judul} subtitle={s.ringkas} back={`/ibadah?kat=${encodeURIComponent(s.kategori)}`} />
       <TimUbah jenis="ibadah" id={s.id} />
       <div className="space-y-4 px-5">
         {utama && <Pemutar media={utama} />}
@@ -313,7 +326,6 @@ export function IbadahDetail() {
           <Centang />
           {ok ? 'Sudah dipelajari' : 'Tandai sudah dipelajari'}
         </button>
-        <p className="text-xs text-redup">{REVIEW_NOTE}</p>
         {next && <Berikutnya to={`/ibadah/${next.id}`} judul={next.judul} />}
       </div>
     </article>

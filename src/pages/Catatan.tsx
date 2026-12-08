@@ -9,6 +9,7 @@ import { Pemutar, Thumb } from '../components/Media'
 import { Button, Field, PageHeader, inputClass } from '../components/ui'
 import Sheet from '../components/Sheet'
 import { DaftarUrut, Pegang } from '../components/Urut'
+import { Kotak, KotakTambah, KepalaKategori, ikonDari } from '../components/Kotak'
 
 const card = 'rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]'
 const KATEGORI_AWAL = 'Umum'
@@ -70,22 +71,60 @@ function MediaKecil({ m, className = 'h-14 w-14' }: { m?: MediaCatatan; classNam
 }
 
 // ── Daftar (tab Catatanku) ────────────────────────────────────────────────
-export function CatatanList() {
+export function CatatanList({ kat, buka, tutup }: { kat: string; buka: (k: string) => void; tutup: () => void }) {
   const semua = useCatatan()
   const [ubah, setUbah] = useState<CatatanPanduan | 'baru' | null>(null)
   const [kelola, setKelola] = useState(false)
   if (!semua) return null
   const catatan = semua.filter((c) => !c.kategoriSaja).sort(urut)
   const kategori = kategoriDari(semua)
+  const dari = (k: string) => catatan.filter((c) => (c.kategori || KATEGORI_AWAL) === k)
+  const lembar = (
+    <>
+      {ubah && <CatatanSheet awal={ubah === 'baru' ? null : ubah} kategori={kategori} onClose={() => setUbah(null)} />}
+      {kelola && <KategoriSheet semua={semua} onClose={() => setKelola(false)} />}
+    </>
+  )
 
-  const urutkan = async (ids: string[]) => {
-    const now = Date.now()
-    await db.transaction('rw', db.catatan, async () => {
-      for (const [k, uid] of ids.entries()) {
-        const c = catatan.find((x) => x.uid === uid)
-        if (c && c.order !== (k + 1) * 1000) await db.catatan.update(c.id!, { order: (k + 1) * 1000, updatedAt: now })
-      }
-    })
+  if (kat && kategori.includes(kat)) {
+    const isi = dari(kat)
+    const urutkan = async (ids: string[]) => {
+      const now = Date.now()
+      const semuaId = [...catatan.filter((c) => (c.kategori || KATEGORI_AWAL) !== kat).map((c) => c.uid), ...ids]
+      await db.transaction('rw', db.catatan, async () => {
+        for (const [k, uid] of semuaId.entries()) {
+          const c = catatan.find((x) => x.uid === uid)
+          if (c && c.order !== (k + 1) * 1000) await db.catatan.update(c.id!, { order: (k + 1) * 1000, updatedAt: now })
+        }
+      })
+    }
+    return (
+      <div className="px-5 pb-6">
+        <KepalaKategori judul={kat} sub={`${isi.length} catatan`} kembali={tutup} />
+        <Button className="mb-3 w-full" onClick={() => setUbah({ ...stamp(), judul: '', kategori: kat, isi: '', media: [] })}>+ Tambah catatan ke {kat}</Button>
+        {isi.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-garis px-4 py-6 text-center text-sm text-redup">Belum ada catatan di kategori ini.</p>
+        ) : (
+          <DaftarUrut items={isi} idOf={(c) => c.uid} onUrut={urutkan}
+            className="space-y-2" itemClass={`flex items-center gap-2 py-2 pr-3 pl-2 ${card}`}
+            render={(c, p) => (
+              <>
+                <Pegang p={p} nama={c.judul} />
+                <Link to={`/ibadah/catatan/${c.uid}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold leading-snug">{c.judul}</span>
+                    {c.isi && <span className="line-clamp-2 block text-sm text-redup">{c.isi}</span>}
+                    {c.media.length > 0 && <span className="mt-0.5 block text-xs text-nabawi">{c.media.length} media</span>}
+                  </span>
+                  <MediaKecil m={c.media[0]} />
+                </Link>
+              </>
+            )}
+          />
+        )}
+        {lembar}
+      </div>
+    )
   }
 
   return (
@@ -98,45 +137,14 @@ export function CatatanList() {
           <Button variant="ghost" onClick={() => setKelola(true)}>Kategori</Button>
         </div>
       </div>
-
-      {catatan.length === 0 && kategori.length === 0 && (
-        <p className="mt-6 text-center text-sm text-redup">Belum ada catatan. Mulai dengan yang paling sering kamu cari.</p>
-      )}
-
-      {kategori.map((k) => {
-        const isi = catatan.filter((c) => (c.kategori || KATEGORI_AWAL) === k)
-        return (
-          <section key={k} className="mt-6">
-            <h2 className="mb-2 flex items-center gap-2 font-bold">{k}<span className="text-xs font-normal text-redup tabular-nums">{isi.length}</span></h2>
-            {isi.length === 0 ? (
-              <button onClick={() => setUbah({ ...stamp(), judul: '', kategori: k, isi: '', media: [] })}
-                className="w-full rounded-2xl border border-dashed border-garis bg-white/60 px-4 py-4 text-left text-sm">
-                <span className="block text-redup">Belum ada catatan di kategori ini.</span>
-                <span className="mt-1 block font-semibold text-nabawi">+ Tambah catatan ke {k}</span>
-              </button>
-            ) : (
-              <DaftarUrut items={isi} idOf={(c) => c.uid} onUrut={(ids) => urutkan([...catatan.filter((c) => (c.kategori || KATEGORI_AWAL) !== k).map((c) => c.uid), ...ids])}
-                className="space-y-2" itemClass={`flex items-center gap-2 py-2 pr-3 pl-2 ${card}`}
-                render={(c, p) => (
-                  <>
-                    <Pegang p={p} nama={c.judul} />
-                    <Link to={`/ibadah/catatan/${c.uid}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-semibold leading-snug">{c.judul}</span>
-                        {c.isi && <span className="line-clamp-2 block text-sm text-redup">{c.isi}</span>}
-                        {c.media.length > 0 && <span className="mt-0.5 block text-xs text-nabawi">{c.media.length} media</span>}
-                      </span>
-                      <MediaKecil m={c.media[0]} />
-                    </Link>
-                  </>
-                )}
-              />
-            )}
-          </section>
-        )
-      })}
-      {ubah && <CatatanSheet awal={ubah === 'baru' ? null : ubah} kategori={kategori} onClose={() => setUbah(null)} />}
-      {kelola && <KategoriSheet semua={semua} onClose={() => setKelola(false)} />}
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        {kategori.map((k, i) => {
+          const n = dari(k).length
+          return <Kotak key={k} onClick={() => buka(k)} judul={k} ikon={ikonDari(k, i)} sub={n ? `${n} catatan` : 'Belum ada catatan'} />
+        })}
+        <KotakTambah label="Kategori baru" onClick={() => setKelola(true)} />
+      </div>
+      {lembar}
     </div>
   )
 }
@@ -161,7 +169,7 @@ export function CatatanDetail() {
   const maps = c.maps?.trim()
   return (
     <div className="pb-10">
-      <PageHeader title={c.judul} back="/ibadah?tab=catatan" />
+      <PageHeader title={c.judul} back={`/ibadah?tab=catatan&kat=${encodeURIComponent(c.kategori || KATEGORI_AWAL)}`} />
       <div className="space-y-4 px-5">
         <span className="inline-block rounded-full bg-nabawi-muda px-3 py-1 text-xs font-bold text-nabawi">{c.kategori || KATEGORI_AWAL}</span>
         {c.media.map((m, i) => <MediaBesar key={(m.berkas ?? m.url ?? '') + i} m={m} />)}
@@ -180,7 +188,7 @@ export function CatatanDetail() {
                 await db.catatan.update(c.id!, { deleted: true, updatedAt: Date.now() })
                 const kunci = c.media.map((m) => m.berkas).filter((x): x is string => !!x)
                 if (kunci.length) await db.berkas.bulkDelete(kunci)
-                nav('/ibadah?tab=catatan', { replace: true })
+                nav(`/ibadah?tab=catatan&kat=${encodeURIComponent(c.kategori || KATEGORI_AWAL)}`, { replace: true })
               }}>Ya, hapus</Button>
             </div>
           </div>
