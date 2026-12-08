@@ -19,6 +19,9 @@ export interface Trip {
   travelers: number
   savingsTarget: number // IDR
   sarRate: number // IDR per 1 SAR
+  usdRate?: number // IDR per 1 USD
+  /** mata uang bawaan untuk pengeluaran di Tanah Suci */
+  mataUang?: MataUang
   hotelMakkah?: string
   hotelMadinah?: string
   bloodType?: string
@@ -43,6 +46,8 @@ export interface StepStatus {
 }
 
 export type CostKind = 'sekali' | 'malam' | 'hari'
+export type MataUang = 'IDR' | 'SAR' | 'USD'
+export const KURS_USD_BAWAAN = 18400
 
 export interface CostRow extends Synced {
   id?: number
@@ -52,6 +57,8 @@ export interface CostRow extends Synced {
   hemat: number
   nyaman: number
   order: number
+  /** khusus 'hari': jumlah hari sendiri (kosong = ikut lama perjalanan) */
+  hari?: number
 }
 
 export interface ChecklistItem extends Synced {
@@ -87,7 +94,7 @@ export interface Expense extends Synced {
   id?: number
   title: string
   amount: number
-  currency: 'IDR' | 'SAR'
+  currency: MataUang
   category?: ExpenseCategory
   phase?: ExpensePhase
   categoryUid?: string
@@ -201,7 +208,8 @@ export const DEFAULT_TRIP: Trip = {
   name: 'Umroh pertamaku',
   travelers: 1,
   savingsTarget: 30_000_000,
-  sarRate: 4400,
+  sarRate: 4900,
+  usdRate: KURS_USD_BAWAAN,
 }
 
 export async function getTrip(): Promise<Trip> {

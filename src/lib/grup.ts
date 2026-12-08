@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react'
 import { db } from '../db'
 import { PREP_STEPS } from '../data/steps'
-import { rupiah, riyal } from './format'
+import { nominal, rupiah } from './format'
 import { gabungIsi, kemas, type Isi, type IsiSebagian } from './sync'
 import { kunciLisensi, useLisensi } from './lisensi'
 import { AKUN_AKTIF, useAkun } from './akun'
@@ -83,7 +83,7 @@ const hanyaUrutan = (lama: string | undefined, baru: string) => !!lama && lama.i
 // ── Kalimat riwayat ───────────────────────────────────────────────────────
 const LABEL_TRIP: Record<string, string> = {
   name: 'nama perjalanan', departDate: 'tanggal berangkat', returnDate: 'tanggal pulang', travelers: 'jumlah jamaah',
-  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah', lamaHari: 'lama perjalanan',
+  savingsTarget: 'target tabungan', sarRate: 'kurs riyal', hotelMakkah: 'hotel Makkah', hotelMadinah: 'hotel Madinah', lamaHari: 'lama perjalanan', usdRate: 'kurs dolar', mataUang: 'mata uang',
 }
 const q = (s: unknown) => `"${String(s ?? '').slice(0, 60)}"`
 function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { aksi: string; ringkas: string } {
@@ -107,7 +107,7 @@ function kalimat(r: Rek, baru: boolean, tripLama?: Record<string, unknown>): { a
       if (d.custom && baru) return { aksi, ringkas: `menambah barang ${q(d.label)}` }
       return { aksi, ringkas: d.done ? `mencentang ${q(d.label)}` : `membatalkan centang ${q(d.label)}` }
     case 'expenses': {
-      const n = d.currency === 'SAR' ? riyal(Number(d.amount) || 0) : rupiah(Number(d.amount) || 0)
+      const n = nominal(Number(d.amount) || 0, d.currency === 'SAR' || d.currency === 'USD' ? d.currency : 'IDR')
       if (hapus) return { aksi, ringkas: `menghapus pengeluaran ${q(d.title)}` }
       return { aksi, ringkas: baru ? `mencatat pengeluaran ${q(d.title)} · ${n}` : `mengubah pengeluaran ${q(d.title)} · ${n}` }
     }

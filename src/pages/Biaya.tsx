@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, normalizeExpense, saveTrip, softDelete, stamp, type Category, type CostKind, type CostRow, type ExpensePhase } from '../db'
+import { db, normalizeExpense, saveTrip, softDelete, stamp, KURS_USD_BAWAAN, type Category, type CostKind, type CostRow, type ExpensePhase, type MataUang } from '../db'
 import { costTotal, defaultCostRows, type Profile } from '../data/costs'
 import RemoveButton from '../components/RemoveButton'
+import { DaftarUrut, Pegang } from '../components/Urut'
 import Sheet from '../components/Sheet'
-import { jutaan, parseAngka, riyal, rupiah, tanggal, today } from '../lib/format'
+import { jutaan, nominal, parseAngka, rupiah, tanggal, today } from '../lib/format'
 import { toIdr, useTrip } from '../lib/hooks'
 import { Button, Field, PageHeader, Progress, Tabs, inputClass } from '../components/ui'
 import { Uang } from '../components/Uang'
@@ -53,6 +54,8 @@ const tambahHari = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86
 const tglPendek = (iso: string) => new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
 
 const KIND_LABEL: Record<CostKind, string> = { sekali: 'Sekali bayar', malam: 'Per malam', hari: 'Per hari' }
+// pilihan untuk pos baru; 'per malam' hanya dipertahankan untuk pos lama yang sudah memakainya
+const PILIHAN_KIND: CostKind[] = ['sekali', 'hari']
 // Versi sebelumnya menyimpan nama cara hitung sebagai keterangan pos baru; anggap kosong.
 const cleanHint = (h: string) => (Object.values(KIND_LABEL).includes(h) ? '' : h)
 
@@ -86,6 +89,7 @@ function Kalkulator() {
   const [na, setNa] = useState('')
   const [nk, setNk] = useState<CostKind>('sekali')
   const [nh, setNh] = useState('')
+  const [nd, setNd] = useState('')
   const [editing, setEditing] = useState<CostRow | null>(null)
   const all = useLiveQuery(() => db.costs.orderBy('order').toArray(), [])
 
@@ -99,22 +103,33 @@ function Kalkulator() {
     .map((c, i) => ({
       ...c,
       unit: c[profile],
-      total: costTotal(c.kind, c[profile], days),
+      total: costTotal(c.kind, c[profile], days, c.hari),
       color: warna[i],
-      sub: [cleanHint(c.hint), c.kind === 'malam' ? `${days - 1} malam` : c.kind === 'hari' ? `${days} hari` : ''].filter(Boolean).join(', '),
+      sub: [cleanHint(c.hint), c.kind === 'malam' ? `${days - 1} malam` : c.kind === 'hari' ? `${c.hari && c.hari > 0 ? c.hari : days} hari` : ''].filter(Boolean).join(', '),
     }))
   const perPerson = rows.reduce((a, r) => a + r.total, 0)
 
+  const urutkanPos = async (ids: string[]) => {
+    const now = Date.now()
+    await db.transaction('rw', db.costs, async () => {
+      for (const [k, uid] of ids.entries()) {
+        const r = rows.find((x) => x.uid === uid)
+        if (r && r.order !== k + 1) await db.costs.update(r.id!, { order: k + 1, updatedAt: now })
+      }
+    })
+  }
   const setUnit = (id: number, v: number) => db.costs.update(id, { [profile]: v, updatedAt: Date.now() })
   const addRow = async (e: React.FormEvent) => {
     e.preventDefault()
     const amount = parseAngka(na)
     if (!nl.trim()) return
     const order = Math.max(0, ...(all ?? []).map((c) => c.order)) + 1
-    await db.costs.add({ label: nl.trim(), hint: nh.trim(), kind: nk, hemat: amount, nyaman: amount, order, ...stamp() })
+    const hari = nk === 'hari' && Number(nd) > 0 ? Math.min(Number(nd), 90) : undefined
+    await db.costs.add({ label: nl.trim(), hint: nh.trim(), kind: nk, hemat: amount, nyaman: amount, order, ...(hari ? { hari } : {}), ...stamp() })
     setNl('')
     setNa('')
     setNh('')
+    setNd('')
   }
 
   const share = async () => {
@@ -167,11 +182,13 @@ function Kalkulator() {
           <path d="M19 19l7 7 6-8" />
         </svg>
       </p>
-      <ul className="mt-1">
-        {rows.map((r) => (
-          <li key={r.uid} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-garis py-2.5 last:border-0">
+      <DaftarUrut items={rows} idOf={(r) => r.uid} onUrut={urutkanPos} className="mt-1"
+        itemClass="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-garis bg-white py-2 last:border-0"
+        render={(r, pegangan) => (
+          <>
+            <Pegang p={pegangan} nama={r.label} />
             <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: r.color }} aria-hidden />
-            <button onClick={() => setEditing(r)} className="min-w-0 flex-1 basis-[9rem] text-left break-words" aria-label={`Ubah ${r.label}`}>
+            <button onClick={() => setEditing(r)} className="min-w-0 flex-1 basis-[6.5rem] text-left break-words" aria-label={`Ubah ${r.label}`}>
               <span className="flex items-center gap-1.5 text-[0.92rem] font-bold">
                 {r.label}
                 <svg className="shrink-0 text-[#93a0b8]" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -190,11 +207,11 @@ function Kalkulator() {
               />
               <RemoveButton label={r.label} onClick={() => softDelete('costs', r.id!)} />
             </span>
-          </li>
-        ))}
-      </ul>
+          </>
+        )}
+      />
       {rows.length === 0 && all && <p className="rounded-2xl bg-nabawi-muda p-4 text-sm">Belum ada pos biaya. Tambahkan di bawah.</p>}
-      {rows.length > 0 && <p className="mt-1 text-xs text-redup">Ketuk nama pos untuk mengubah nama, keterangan, atau cara hitung.</p>}
+      {rows.length > 0 && <p className="mt-1 text-xs text-redup">Seret ⋮⋮ untuk mengubah urutan. Ketuk nama pos untuk mengubah nama, keterangan, cara hitung, atau durasi.</p>}
       {editing && <CostSheet row={editing} onClose={() => setEditing(null)} />}
 
       <form onSubmit={addRow} className="mt-3 space-y-2 rounded-2xl border border-dashed border-langit p-3.5">
@@ -206,16 +223,24 @@ function Kalkulator() {
         <input className={inputClass} placeholder="Keterangan (opsional), misal: bus PP dari hotel" value={nh} onChange={(e) => setNh(e.target.value)} aria-label="Keterangan pos biaya" />
         <div className="flex gap-2">
           <select className={inputClass} value={nk} onChange={(e) => setNk(e.target.value as CostKind)} aria-label="Cara hitung">
-            {(Object.keys(KIND_LABEL) as CostKind[]).map((k) => (
+            {PILIHAN_KIND.map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}
               </option>
             ))}
           </select>
-          <button type="submit" className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white">
-            Tambah
-          </button>
+          {nk === 'hari' && (
+            <div className="flex w-[7.5rem] shrink-0 items-center rounded-xl border border-garis bg-white focus-within:border-nabawi">
+              <input inputMode="numeric" className="w-full min-w-0 bg-transparent py-3 pl-3 text-base tabular-nums outline-none" placeholder={String(days)}
+                value={nd} onChange={(e) => setNd(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))} aria-label="Durasi dalam hari" />
+              <span className="pr-3 text-redup">hari</span>
+            </div>
+          )}
         </div>
+        {nk === 'hari' && <p className="text-xs text-redup">Kosongkan durasi untuk mengikuti lama perjalanan ({days} hari).</p>}
+        <button type="submit" className="w-full rounded-xl bg-nabawi py-3 font-semibold text-white">
+          Tambah
+        </button>
       </form>
 
       <div className="mt-4 flex gap-2">
@@ -284,7 +309,7 @@ function Tabungan() {
         </div>
       ) : (
         <form onSubmit={add} className="mt-4 flex gap-2">
-          <input inputMode="numeric" className={`${inputClass} min-w-0`} placeholder="Nominal setoran" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Nominal setoran" />
+          <input inputMode="numeric" className={`${inputClass} min-w-0`} placeholder="Nominal setoran, misal 1.000.000" value={amount ? parseAngka(amount).toLocaleString('id-ID') : ''} onChange={(e) => setAmount(e.target.value)} aria-label="Nominal setoran" />
           <button type="submit" className="shrink-0 rounded-xl bg-nabawi px-5 font-semibold text-white">
             Setor
           </button>
@@ -335,13 +360,13 @@ interface Draft {
   id?: number
   title: string
   amount: string
-  currency: 'IDR' | 'SAR'
+  currency: MataUang
   phase: ExpensePhase
   categoryUid: string
   date: string
 }
 
-const emptyDraft = (phase: ExpensePhase = 'pra'): Draft => ({ title: '', amount: '', currency: phase === 'umroh' ? 'SAR' : 'IDR', phase, categoryUid: '', date: today() })
+const emptyDraft = (phase: ExpensePhase = 'pra', mataUmroh: MataUang = 'SAR'): Draft => ({ title: '', amount: '', currency: phase === 'umroh' ? mataUmroh : 'IDR', phase, categoryUid: '', date: today() })
 
 function Pengeluaran() {
   const { pro, aktif } = useLisensi()
@@ -353,7 +378,7 @@ function Pengeluaran() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [manage, setManage] = useState(false)
 
-  const idr = (e: { amount: number; currency: 'IDR' | 'SAR' }) => toIdr(e.amount, e.currency, trip.sarRate)
+  const idr = (e: { amount: number; currency: MataUang }) => toIdr(e.amount, e.currency, trip)
   const catName = (uid?: string) => categories.find((c) => c.uid === uid)?.name ?? 'Tanpa kategori'
   const total = expenses.reduce((a, e) => a + idr(e), 0)
   const shown = filter === 'semua' ? expenses : expenses.filter((e) => e.phase === filter)
@@ -379,7 +404,7 @@ function Pengeluaran() {
       <div className="rounded-[22px] border border-garis bg-white p-4 shadow-[0_6px_18px_rgba(24,87,240,0.07)]">
         <p className="text-sm text-redup">Total pengeluaran</p>
         <p className="font-display mt-1 text-[2rem] leading-none font-extrabold tabular-nums"><Uang n={total} /></p>
-        <p className="mt-1.5 text-xs text-redup tabular-nums">Kurs 1 SAR = {rupiah(trip.sarRate)}</p>
+        <p className="mt-1.5 text-xs text-redup tabular-nums">Kurs 1 SAR = {rupiah(trip.sarRate)} · 1 USD = {rupiah(trip.usdRate || KURS_USD_BAWAAN)} · <Link to="/pengaturan" className="underline">ubah</Link></p>
         <div className="mt-4 space-y-2">
           {PHASES.map((ph) => {
             const list = expenses.filter((e) => e.phase === ph.value)
@@ -434,7 +459,7 @@ function Pengeluaran() {
       )}
 
       <div className="mt-4 flex gap-2">
-        <Button className="flex-1" onClick={() => (!pro && expenses.length >= GRATIS.pengeluaran ? setProBuka(true) : setDraft(emptyDraft(filter === 'semua' ? 'pra' : filter)))}>
+        <Button className="flex-1" onClick={() => (!pro && expenses.length >= GRATIS.pengeluaran ? setProBuka(true) : setDraft(emptyDraft(filter === 'semua' ? 'pra' : filter, trip.mataUang)))}>
           Catat pengeluaran
         </Button>
         <Button variant="ghost" onClick={() => setManage(true)}>
@@ -465,8 +490,8 @@ function Pengeluaran() {
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="font-semibold tabular-nums">{e.currency === 'SAR' ? riyal(e.amount) : rupiah(e.amount)}</p>
-                  {e.currency === 'SAR' && <p className="text-xs text-redup tabular-nums">{rupiah(idr(e))}</p>}
+                  <p className="font-semibold tabular-nums">{nominal(e.amount, e.currency)}</p>
+                  {e.currency !== 'IDR' && <p className="text-xs text-redup tabular-nums">{rupiah(idr(e))}</p>}
                 </div>
               </button>
             </li>
@@ -482,6 +507,7 @@ function Pengeluaran() {
 }
 
 function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; categories: Category[]; onClose: () => void; onManage: () => void }) {
+  const trip = useTrip()
   const [d, setD] = useState<Draft>({ ...draft, categoryUid: draft.categoryUid || categories[0]?.uid || '' })
   const [confirm, setConfirm] = useState(false)
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
@@ -507,7 +533,7 @@ function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; 
               key={ph.value}
               role="radio"
               aria-checked={d.phase === ph.value}
-              onClick={() => set({ phase: ph.value })}
+              onClick={() => set({ phase: ph.value, ...(d.amount ? {} : { currency: ph.value === 'umroh' ? trip.mataUang ?? 'SAR' : 'IDR' }) })}
               className={`rounded-[11px] py-2 text-[0.82rem] font-bold ${d.phase === ph.value ? 'bg-white text-tinta shadow-[0_2px_6px_rgba(11,31,75,0.1)]' : 'text-redup'}`}
             >
               {ph.label}
@@ -521,9 +547,10 @@ function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; 
         <Field label="Nominal">
           <div className="flex gap-2">
             <input inputMode="decimal" className={inputClass} placeholder="0" value={d.amount} onChange={(e) => set({ amount: e.target.value })} />
-            <select className={`${inputClass} w-28`} value={d.currency} onChange={(e) => set({ currency: e.target.value as 'IDR' | 'SAR' })} aria-label="Mata uang">
+            <select className={`${inputClass} w-28`} value={d.currency} onChange={(e) => set({ currency: e.target.value as MataUang })} aria-label="Mata uang">
               <option value="IDR">IDR</option>
               <option value="SAR">SAR</option>
+              <option value="USD">USD</option>
             </select>
           </div>
         </Field>
@@ -634,14 +661,15 @@ function CategorySheet({ categories, usage, onClose }: { categories: Category[];
 }
 
 function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
-  const [d, setD] = useState({ label: row.label, hint: cleanHint(row.hint), kind: row.kind, hemat: row.hemat, nyaman: row.nyaman })
+  const [d, setD] = useState({ label: row.label, hint: cleanHint(row.hint), kind: row.kind, hemat: row.hemat, nyaman: row.nyaman, hari: row.hari ? String(row.hari) : '' })
   const set = (patch: Partial<typeof d>) => setD((x) => ({ ...x, ...patch }))
   const unit = d.kind === 'malam' ? 'per malam' : d.kind === 'hari' ? 'per hari' : ''
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!d.label.trim()) return
-    await db.costs.update(row.id!, { ...d, label: d.label.trim(), hint: d.hint.trim(), updatedAt: Date.now() })
+    const hari = d.kind === 'hari' && Number(d.hari) > 0 ? Math.min(Number(d.hari), 90) : undefined
+    await db.costs.update(row.id!, { label: d.label.trim(), hint: d.hint.trim(), kind: d.kind, hemat: d.hemat, nyaman: d.nyaman, hari, updatedAt: Date.now() })
     onClose()
   }
 
@@ -656,13 +684,18 @@ function CostSheet({ row, onClose }: { row: CostRow; onClose: () => void }) {
         </Field>
         <Field label="Cara hitung">
           <select className={inputClass} value={d.kind} onChange={(e) => set({ kind: e.target.value as CostKind })}>
-            {(Object.keys(KIND_LABEL) as CostKind[]).map((k) => (
+            {(row.kind === 'malam' ? [...PILIHAN_KIND, 'malam' as CostKind] : PILIHAN_KIND).map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}
               </option>
             ))}
           </select>
         </Field>
+        {d.kind === 'hari' && (
+          <Field label="Durasi (hari)" hint="Kosongkan untuk mengikuti lama perjalanan.">
+            <input inputMode="numeric" className={inputClass} placeholder="Ikut lama perjalanan" value={d.hari} onChange={(e) => set({ hari: e.target.value.replace(/[^0-9]/g, '').slice(0, 2) })} />
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label={`Versi hemat ${unit}`.trim()}>
             <input inputMode="numeric" className={inputClass} value={d.hemat.toLocaleString('id-ID')} onChange={(e) => set({ hemat: parseAngka(e.target.value) })} />

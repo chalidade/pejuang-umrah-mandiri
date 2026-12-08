@@ -3,6 +3,9 @@ const sar = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
 
 export const rupiah = (n: number) => idr.format(Math.round(n))
 export const riyal = (n: number) => `${sar.format(n)} SAR`
+export const dolar = (n: number) => `${sar.format(n)} USD`
+/** Nominal dalam mata uangnya sendiri. */
+export const nominal = (n: number, mata: 'IDR' | 'SAR' | 'USD') => (mata === 'SAR' ? riyal(n) : mata === 'USD' ? dolar(n) : rupiah(n))
 
 export function jutaan(n: number) {
   if (n >= 1_000_000) return `Rp${(n / 1_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`

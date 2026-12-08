@@ -39,7 +39,7 @@ export default function Home() {
   const nextIndex = steps.findIndex((s) => !s.done)
   const next = steps[nextIndex]
   const saved = deposits.reduce((a, d) => a + d.amount, 0)
-  const spent = expenses.reduce((a, e) => a + toIdr(e.amount, e.currency, trip.sarRate), 0)
+  const spent = expenses.reduce((a, e) => a + toIdr(e.amount, e.currency, trip), 0)
   const savedPct = trip.savingsTarget ? Math.min(Math.round((saved / trip.savingsTarget) * 100), 100) : 0
 
   return (

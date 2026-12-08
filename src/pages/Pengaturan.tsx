@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { LisensiPengaturan } from '../components/Pro'
 import { AkunPengaturan } from '../components/Akun'
 import { useAkun } from '../lib/akun'
-import { db, saveTrip, type Trip } from '../db'
+import { db, saveTrip, type Trip, KURS_USD_BAWAAN, type MataUang } from '../db'
 import { parseAngka } from '../lib/format'
 import { useTrip } from '../lib/hooks'
 import { Button, Field, PageHeader, inputClass } from '../components/ui'
@@ -54,10 +54,28 @@ export default function Pengaturan() {
           <Field label="Jumlah orang">
             <input type="number" min={1} className={inputClass} value={trip.travelers} onChange={(e) => set({ travelers: Math.max(1, Number(e.target.value) || 1) })} />
           </Field>
-          <Field label="Kurs 1 SAR (Rp)" hint="Sesuaikan dengan kurs hari ini.">
-            <input inputMode="numeric" className={inputClass} value={trip.sarRate.toLocaleString('id-ID')} onChange={(e) => set({ sarRate: parseAngka(e.target.value) || 1 })} />
+        </div>
+
+        <h2 className="pt-2 text-lg font-bold tracking-tight">Mata uang & kurs</h2>
+        <p className="-mt-2 text-sm text-redup">Semua pengeluaran dalam riyal atau dolar dihitung ke rupiah dengan kurs ini. Ubah kurs, semua nominal ikut menyesuaikan.</p>
+        <div className="grid gap-3 min-[420px]:grid-cols-2">
+          <Field label="1 SAR (riyal) = Rp">
+            <input inputMode="numeric" className={inputClass} value={trip.sarRate.toLocaleString('id-ID')} onChange={(e) => set({ sarRate: parseAngka(e.target.value) || 1 })} aria-label="Kurs 1 riyal dalam rupiah" />
+          </Field>
+          <Field label="1 USD (dolar) = Rp">
+            <input inputMode="numeric" className={inputClass} value={(trip.usdRate || KURS_USD_BAWAAN).toLocaleString('id-ID')} onChange={(e) => set({ usdRate: parseAngka(e.target.value) || 1 })} aria-label="Kurs 1 dolar dalam rupiah" />
           </Field>
         </div>
+        <Field label="Mata uang di Tanah Suci" hint="Dipakai otomatis saat mencatat pengeluaran kelompok Umroh.">
+          <div className="grid grid-cols-3 gap-1.5 rounded-[14px] bg-nabawi-muda p-1" role="radiogroup" aria-label="Mata uang di Tanah Suci">
+            {(['SAR', 'USD', 'IDR'] as MataUang[]).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={(trip.mataUang ?? 'SAR') === m} onClick={() => set({ mataUang: m })}
+                className={`rounded-[10px] py-2.5 text-sm font-bold ${(trip.mataUang ?? 'SAR') === m ? 'bg-white text-nabawi shadow-sm' : 'text-redup'}`}>
+                {m}
+              </button>
+            ))}
+          </div>
+        </Field>
 
         <h2 className="pt-2 text-lg font-bold tracking-tight">Hotel</h2>
         <Field label="Nama dan alamat hotel di Makkah">

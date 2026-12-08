@@ -34,8 +34,8 @@ export const kindOf = (c: CostItem): CostKind => (c.perNight ? 'malam' : c.perDa
 export const defaultCostRows = (): CostRow[] =>
   COST_ITEMS.map((c, i) => ({ uid: `default:cost:${c.id}`, updatedAt: 0, label: c.label, hint: c.hint, kind: kindOf(c), hemat: c.value.hemat, nyaman: c.value.nyaman, order: i }))
 
-export function costTotal(kind: CostKind, amount: number, days: number) {
+export function costTotal(kind: CostKind, amount: number, days: number, hari?: number) {
   if (kind === 'malam') return amount * Math.max(days - 1, 0)
-  if (kind === 'hari') return amount * days
+  if (kind === 'hari') return amount * (hari && hari > 0 ? hari : days)
   return amount
 }

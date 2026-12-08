@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, DEFAULT_TRIP, type Trip } from '../db'
+import { db, DEFAULT_TRIP, KURS_USD_BAWAAN, type MataUang, type Trip } from '../db'
 import { PREP_STEPS } from '../data/steps'
 
 export function useTrip(): Trip {
@@ -42,6 +42,9 @@ export function useStepList(): StepItem[] {
   return [...defaults, ...custom].sort((a, b) => a.order - b.order)
 }
 
-export function toIdr(amount: number, currency: 'IDR' | 'SAR', rate: number) {
-  return currency === 'SAR' ? amount * rate : amount
+/** Ubah ke rupiah dengan kurs di Pengaturan (dihitung saat ditampilkan, jadi ikut kalau kurs diubah). */
+export function toIdr(amount: number, currency: MataUang, kurs: Pick<Trip, 'sarRate' | 'usdRate'>) {
+  if (currency === 'SAR') return amount * kurs.sarRate
+  if (currency === 'USD') return amount * (kurs.usdRate || KURS_USD_BAWAAN)
+  return amount
 }
