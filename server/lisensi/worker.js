@@ -24,6 +24,13 @@
 //   GET    /grup/tarik?sejak=N             catatan yang berubah sesudah urutan N
 //   GET    /grup/riwayat?sebelum=N         riwayat perubahan (terbaru dulu)
 //
+// Konten Panduan (diedit tim lewat Kelola konten; aplikasi menyimpan salinannya untuk offline)
+//   GET  /konten                        -> {data, versi}   (data null kalau belum pernah diterbitkan)
+//   GET  /foto/<nama>                   foto unggahan admin
+//   POST /usulan {usulan, dari}         usulan dari anggota tim (tanpa login)
+//   Admin: PUT /admin/konten {data, versiDasar} · POST /admin/foto (isi = file JPEG/PNG/WEBP)
+//          GET /admin/usulan · POST /admin/usulan/tandai {id, status: 'diterima'|'ditolak'}
+//
 // Token = base64url(JSON payload) + "." + base64url(tanda tangan). Aplikasi memeriksanya tanpa internet.
 
 const MAKS_HP = 2 // bawaan; tiap kunci bisa punya batas sendiri (kolom lisensi.maks)
@@ -38,7 +45,15 @@ const MAKS_KIRIM = 300
 const MAKS_REKAMAN = 20_000 // karakter per catatan
 const TABEL_GRUP = ['trip', 'steps', 'checklist', 'expenses', 'deposits', 'costs', 'categories', 'catatan']
 const MAKS_CADANGAN = 1_000_000 // karakter
+const MAKS_KONTEN = 1_500_000 // karakter JSON konten Panduan
+const MAKS_FOTO = 1_200_000 // byte per foto (aplikasi mengecilkan dulu ke 1600 px)
+const MAKS_USULAN = 200_000 // karakter per usulan
+const MAKS_USULAN_ANTRE = 200
+const TIPE_FOTO = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 const SKEMA = [
+  `CREATE TABLE IF NOT EXISTS konten (id INTEGER PRIMARY KEY, data TEXT NOT NULL, versi INTEGER NOT NULL, diubah INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS foto (nama TEXT PRIMARY KEY, tipe TEXT NOT NULL, isi TEXT NOT NULL, ukuran INTEGER NOT NULL, dibuat INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS usulan (id INTEGER PRIMARY KEY AUTOINCREMENT, isi TEXT NOT NULL, dari TEXT, dibuat INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'baru')`,
   `CREATE TABLE IF NOT EXISTS lisensi (kunci TEXT PRIMARY KEY, nama TEXT NOT NULL, kontak TEXT, catatan TEXT, dibuat INTEGER NOT NULL, dicabut INTEGER, alasan TEXT)`,
   `CREATE TABLE IF NOT EXISTS perangkat (kunci TEXT NOT NULL, perangkat TEXT NOT NULL, nama TEXT, aktif INTEGER NOT NULL, terakhir INTEGER NOT NULL, PRIMARY KEY (kunci, perangkat))`,
   `CREATE TABLE IF NOT EXISTS pengaturan (nama TEXT PRIMARY KEY, nilai TEXT NOT NULL)`,
@@ -352,6 +367,32 @@ export default {
         return json(req, { status: 'aktif' })
       }
 
+      if (p === '/konten' && req.method === 'GET') {
+        const r = await env.DB.prepare('SELECT data, versi FROM konten WHERE id = 1').first()
+        return new Response(JSON.stringify({ data: r ? JSON.parse(r.data) : null, versi: r?.versi ?? 0 }), {
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ...cors(req) },
+        })
+      }
+
+      if (p.startsWith('/foto/') && req.method === 'GET') {
+        const r = await env.DB.prepare('SELECT tipe, isi FROM foto WHERE nama = ?').bind(p.slice(6)).first()
+        if (!r) return new Response('Foto tidak ditemukan', { status: 404, headers: cors(req) })
+        const bin = Uint8Array.from(atob(r.isi), (c) => c.charCodeAt(0))
+        return new Response(bin, { headers: { 'Content-Type': r.tipe, 'Cache-Control': 'public, max-age=31536000, immutable', ...cors(req) } })
+      }
+
+      if (p === '/usulan' && req.method === 'POST') {
+        const b = await baca(req)
+        const u = b.usulan
+        const isi = JSON.stringify(u ?? null)
+        if (!u || !['tambah', 'ubah', 'hapus'].includes(u.aksi) || !['ibadah', 'tempat', 'tips', 'perlengkapan'].includes(u.jenis)) return gagal(req, 'Format usulan tidak dikenali.', 400)
+        if (isi.length > MAKS_USULAN) return gagal(req, 'Usulan terlalu panjang.', 413)
+        const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM usulan WHERE status = 'baru'").first()
+        if (n >= MAKS_USULAN_ANTRE) return gagal(req, 'Antrean usulan sedang penuh. Coba lagi nanti.', 429)
+        await env.DB.prepare('INSERT INTO usulan (isi, dari, dibuat) VALUES (?, ?, ?)').bind(isi, String(b.dari ?? '').trim().slice(0, 60) || null, Date.now()).run()
+        return json(req, { ok: true }, 201)
+      }
+
       if (p === '/akun/masuk' && req.method === 'POST') {
         const b = await baca(req)
         let g
@@ -412,6 +453,45 @@ export default {
       if (p.startsWith('/admin/')) {
         const auth = req.headers.get('Authorization') ?? ''
         if (!env.ADMIN_KUNCI || auth !== `Bearer ${env.ADMIN_KUNCI}`) return gagal(req, 'Kunci admin salah.', 401)
+
+        if (p === '/admin/cek') return json(req, { ok: true })
+        if (p === '/admin/konten' && req.method === 'PUT') {
+          const b = await baca(req)
+          const d = b.data
+          if (!d || !Array.isArray(d.ibadah) || !Array.isArray(d.tempat) || !Array.isArray(d.tips) || !Array.isArray(d.kategoriIbadah)) return gagal(req, 'Struktur konten rusak.', 400)
+          const teks = JSON.stringify(d)
+          if (teks.length > MAKS_KONTEN) return gagal(req, 'Konten terlalu besar. Kurangi teks yang sangat panjang.', 413)
+          const lama = await env.DB.prepare('SELECT versi FROM konten WHERE id = 1').first()
+          const versi = lama?.versi ?? 0
+          if (Number(b.versiDasar) !== versi) return gagal(req, 'Ada admin lain yang baru saja menerbitkan perubahan. Muat ulang dulu untuk mengambil versi terbaru.', 409)
+          const baru = versi + 1
+          await env.DB.prepare('INSERT INTO konten (id, data, versi, diubah) VALUES (1, ?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = ?1, versi = ?2, diubah = ?3')
+            .bind(teks, baru, Date.now()).run()
+          return json(req, { ok: true, versi: baru })
+        }
+        if (p === '/admin/foto' && req.method === 'POST') {
+          const tipe = (req.headers.get('Content-Type') ?? '').split(';')[0].trim()
+          if (!TIPE_FOTO[tipe]) return gagal(req, 'Pilih file foto (JPG, PNG, atau WEBP).', 400)
+          const buf = new Uint8Array(await req.arrayBuffer())
+          if (!buf.length) return gagal(req, 'File foto kosong.', 400)
+          if (buf.length > MAKS_FOTO) return gagal(req, 'Foto terlalu besar. Pilih foto lain yang lebih kecil.', 413)
+          let bin = ''
+          for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+          const dasar = String(url.searchParams.get('nama') ?? 'foto').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'foto'
+          const nama = `${dasar}-${Date.now().toString(36)}${b64u(crypto.getRandomValues(new Uint8Array(3)))}.${TIPE_FOTO[tipe]}`.replace(/_/g, 'x')
+          await env.DB.prepare('INSERT INTO foto (nama, tipe, isi, ukuran, dibuat) VALUES (?, ?, ?, ?, ?)').bind(nama, tipe, btoa(bin), buf.length, Date.now()).run()
+          return json(req, { url: `${url.origin}/foto/${nama}` }, 201)
+        }
+        if (p === '/admin/usulan' && req.method === 'GET') {
+          const { results } = await env.DB.prepare("SELECT id, isi, dari, dibuat FROM usulan WHERE status = 'baru' ORDER BY dibuat").all()
+          return json(req, { usulan: results.map((r) => ({ id: r.id, dari: r.dari, dibuat: r.dibuat, usulan: JSON.parse(r.isi) })) })
+        }
+        if (p === '/admin/usulan/tandai' && req.method === 'POST') {
+          const b = await baca(req)
+          if (!['diterima', 'ditolak'].includes(b.status)) return gagal(req, 'Status tidak dikenali.', 400)
+          await env.DB.prepare('UPDATE usulan SET status = ? WHERE id = ?').bind(b.status, Number(b.id)).run()
+          return json(req, { ok: true })
+        }
 
         if (p === '/admin/lisensi' && req.method === 'GET') {
           const { results: lis } = await env.DB.prepare('SELECT * FROM lisensi ORDER BY dibuat DESC').all()

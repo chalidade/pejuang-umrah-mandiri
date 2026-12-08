@@ -1,7 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { IBADAH, KATEGORI_IBADAH, TEMPAT, TIPS, REKOM_NOTE } from '../data/konten'
-import { Kotak, KepalaKategori, ikonDari, URUTAN_WARNA } from '../components/Kotak'
-import { KATEGORI_LIST, KOTA_LIST, formatMenit, infoMedia, mapsUrl } from '../lib/konten'
+import { IBADAH, JENIS_TEMPAT, KATEGORI_IBADAH, KOTA, TEMPAT, TIPS, REKOM_NOTE, kontenSekarang, useKonten } from '../data/konten'
+import { Kotak, KepalaKategori, gayaAkhir, URUTAN_WARNA } from '../components/Kotak'
+import { formatMenit, infoMedia, mapsUrl } from '../lib/konten'
 import { useDipelajari } from '../lib/dipelajari'
 import { PageHeader, Tabs } from '../components/ui'
 import { Galeri, Pemutar, Thumb } from '../components/Media'
@@ -19,6 +19,7 @@ const TAB_OPTIONS: { value: Tab; label: string }[] = [
 const card = 'rounded-2xl bg-white border border-garis shadow-[0_6px_18px_rgba(24,87,240,0.07)]'
 
 export default function Panduan() {
+  useKonten()
   const [params, setParams] = useSearchParams()
   const raw = params.get('tab')
   const tab: Tab = raw === 'destinasi' || raw === 'tips' || raw === 'catatan' ? raw : 'ibadah'
@@ -113,7 +114,7 @@ function IbadahList({ kat, buka, tutup }: Buka) {
           const items = IBADAH.filter((x) => x.kategori === k)
           const n = items.filter((x) => sudah(x.id)).length
           return (
-            <Kotak key={k} onClick={() => buka(k)} judul={k} ikon={ikonDari(k, i)} sub={`${items.length} materi${n ? `, ${n} selesai` : ''}`}>
+            <Kotak key={k} onClick={() => buka(k)} judul={k} {...gayaAkhir(k, i, kontenSekarang().gaya?.[`ibadah:${k}`])} sub={`${items.length} materi${n ? `, ${n} selesai` : ''}`}>
               <span className="mt-2 block h-1 overflow-hidden rounded-full bg-white/80" aria-hidden>
                 <span className="block h-full rounded-full bg-nabawi" style={{ width: `${(n / items.length) * 100}%` }} />
               </span>
@@ -138,13 +139,13 @@ function Baris({ to, judul, ringkas, media }: { to: string; judul: string; ringk
 }
 
 function Destinasi({ kat, buka, tutup }: Buka) {
-  const kategori = KATEGORI_LIST.filter((k) => TEMPAT.some((t) => t.kategori === k))
-  if (kat && kategori.includes(kat as typeof KATEGORI_LIST[number])) {
+  const kategori = JENIS_TEMPAT.filter((k) => TEMPAT.some((t) => t.kategori === k))
+  if (kat && kategori.includes(kat)) {
     const items = TEMPAT.filter((t) => t.kategori === kat)
     return (
       <div className="px-5">
-        <KepalaKategori judul={kat} sub={`${items.length} tempat di Makkah dan Madinah`} kembali={tutup} />
-        {KOTA_LIST.map((kota) => {
+        <KepalaKategori judul={kat} sub={`${items.length} tempat`} kembali={tutup} />
+        {KOTA.map((kota) => {
           const xs = items.filter((t) => t.kota === kota)
           if (!xs.length) return null
           return (
@@ -169,8 +170,8 @@ function Destinasi({ kat, buka, tutup }: Buka) {
       <div className="grid grid-cols-2 gap-3">
         {kategori.map((k, i) => {
           const items = TEMPAT.filter((t) => t.kategori === k)
-          const kota = KOTA_LIST.filter((c) => items.some((t) => t.kota === c))
-          return <Kotak key={k} onClick={() => buka(k)} judul={k} ikon={ikonDari(k, i)} sub={`${items.length} tempat · ${kota.join(' & ')}`} />
+          const kota = KOTA.filter((c) => items.some((t) => t.kota === c))
+          return <Kotak key={k} onClick={() => buka(k)} judul={k} {...gayaAkhir(k, i, kontenSekarang().gaya?.[`tempat:${k}`])} sub={`${items.length} tempat · ${kota.join(' & ')}`} />
         })}
       </div>
       <p className="mt-4 text-xs text-redup">{REKOM_NOTE}</p>
@@ -222,6 +223,7 @@ function Berikutnya({ to, judul }: { to: string; judul: string }) {
 }
 
 export function TempatDetail() {
+  useKonten()
   const { id } = useParams()
   const t = TEMPAT.find((x) => x.id === id)
   if (!t) return <PageHeader title="Tempat tidak ditemukan" back="/ibadah?tab=destinasi" />
@@ -253,6 +255,7 @@ export function TempatDetail() {
 }
 
 export function TipDetail() {
+  useKonten()
   const { id } = useParams()
   const idx = TIPS.findIndex((x) => x.id === id)
   const t = TIPS[idx]
@@ -275,6 +278,7 @@ export function TipDetail() {
 }
 
 export function IbadahDetail() {
+  useKonten()
   const { id } = useParams()
   const { sudah, toggle } = useDipelajari()
   const s = IBADAH.find((g) => g.id === id)

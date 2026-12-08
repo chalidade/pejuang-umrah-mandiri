@@ -1,27 +1,25 @@
 // Halaman Kelola konten: tim mengisi Ibadah, Destinasi, dan Tips lewat formulir.
-// - Anggota tim (tanpa kunci): tiap perubahan dikirim sebagai usulan (issue GitHub yang sudah terisi).
-// - Admin (dengan kunci akses GitHub): ubah langsung, unggah foto, lalu Terbitkan. GitHub Pages membangun ulang (± 2 menit).
-// Tanpa server: kunci admin disimpan di browser perangkat itu saja.
+// Konten disimpan di server (Cloudflare D1), bukan di GitHub.
+// - Anggota tim (tanpa kunci): tiap perubahan dikirim sebagai usulan ke server.
+// - Admin (kunci admin, sama dengan Admin lisensi): ubah langsung, unggah foto, terima usulan, lalu Terbitkan. Langsung tayang.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Field, PageHeader, Tabs, inputClass } from '../components/ui'
 import Sheet from '../components/Sheet'
 import { Thumb } from '../components/Media'
 import {
-  cekKonten, infoMedia, namaItem, namaToko, rapikan, slug, KATEGORI_LIST, KOTA_LIST, LABEL_JENIS, PENANDA_USULAN, PESAN_MEDIA, PESAN_PRODUK,
+  cekKonten, daftarJenis, daftarKota, infoMedia, lengkapiDaftar, namaItem, namaToko, rapikan, terapkanUsulan, LABEL_JENIS, PESAN_MEDIA, PESAN_PRODUK,
   type Doa, type IbadahData, type Jenis, type Konten, type Media, type Produk, type TempatData, type TipData, type Usulan,
 } from '../lib/konten'
 import { DEFAULT_CHECKLIST } from '../data/checklist'
-import kontenTayang from '../data/konten.json'
+import kontenBawaan from '../data/konten.json'
+import { kontenSekarang, simpanKonten } from '../data/konten'
+import { IkonBentuk, KUNCI_BENTUK, KUNCI_NADA, NADA, gayaAkhir, type Gaya } from '../components/Kotak'
 import { tandaiTim } from '../lib/tim'
 
-const REPO = 'chalidade/pejuang-umrah-mandiri'
-const BRANCH = 'main'
-const PATH = 'src/data/konten.json'
-const API_ROOT = `https://api.github.com/repos/${REPO}/contents`
-const K_TOKEN = 'pum-kelola-kunci'
-const K_DRAF = 'pum-kelola-draf-v2'
+const API = (import.meta.env.VITE_LISENSI_API ?? '').replace(/\/+$/, '')
+const K_KUNCI = 'pum-admin-lisensi' // kunci admin yang sama dengan halaman Admin lisensi
+const K_DRAF = 'pum-kelola-draf-v3'
 const K_NAMA = 'pum-kelola-nama'
-const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new'
 
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } },
@@ -29,26 +27,20 @@ const store = {
   del: (k: string) => { try { localStorage.removeItem(k) } catch { /* mode privat */ } },
 }
 
-// base64 <-> teks UTF-8
-const keB64 = (s: string) => { const b = new TextEncoder().encode(s); let bin = ''; b.forEach((x) => (bin += String.fromCharCode(x))); return btoa(bin) }
-const dariB64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, '')), (c) => c.charCodeAt(0)))
-
-async function gh(token: string, path: string, init?: RequestInit) {
-  const url = `${API_ROOT}/${path}`
-  const res = await fetch(init ? url : `${url}?ref=${BRANCH}&t=${Date.now()}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(init?.headers ?? {}) },
-  })
-  if (res.ok) return res.json()
-  if (res.status === 401) throw new Error('Kunci akses tidak berlaku atau sudah kedaluwarsa. Buat kunci baru, lalu masuk lagi.')
-  if (res.status === 403 || res.status === 404) throw new Error('Akun GitHub-mu belum punya izin menulis ke aplikasi ini. Minta admin mengundangmu, dan pastikan kuncinya punya izin Contents: Read and write.')
-  if (res.status === 409) throw new Error('Ada anggota tim lain yang baru saja menerbitkan perubahan. Ketuk "Muat ulang" untuk mengambil versi terbaru (perubahanmu yang belum terbit akan hilang).')
-  if (res.status === 422) throw new Error('GitHub menolak file ini. Kalau foto, coba foto lain yang lebih kecil.')
-  throw new Error(`GitHub menolak permintaan (kode ${res.status}). Coba lagi sebentar lagi.`)
+async function api<T>(path: string, init?: RequestInit & { kunci?: string }): Promise<T> {
+  if (!API) throw new Error('Alamat server belum diatur di aplikasi ini.')
+  let res: Response
+  try {
+    res = await fetch(`${API}${path}`, { ...init, cache: 'no-store', headers: { ...(init?.kunci ? { Authorization: `Bearer ${init.kunci}` } : {}), ...(init?.headers ?? {}) } })
+  } catch { throw new Error('Tidak bisa terhubung ke server. Periksa internet lalu coba lagi.') }
+  const j = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(j.error ?? `Server menolak permintaan (kode ${res.status}).`)
+  return j as T
 }
+const kirimJson = (method: string, body: unknown, kunci?: string) => ({ method, kunci, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
 
-/** Kecilkan foto di perangkat (maks 1600 px, JPEG), lalu simpan ke public/media lewat GitHub. */
-async function unggahFoto(token: string, file: File, nama: string): Promise<string> {
+/** Kecilkan foto di perangkat (maks 1600 px, JPEG), lalu simpan ke server. */
+async function unggahFoto(kunci: string, file: File, nama: string): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('Pilih file foto (JPG, PNG, atau WEBP).')
   const bmp = await createImageBitmap(file)
   const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
@@ -56,18 +48,16 @@ async function unggahFoto(token: string, file: File, nama: string): Promise<stri
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
   const blob: Blob = await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('Foto gagal diproses.'))), 'image/jpeg', 0.84))
-  const b64: string = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob) })
-  const nf = `${slug(nama) || 'foto'}-${Date.now().toString(36)}.jpg`
-  await gh(token, `public/media/${nf}`, { method: 'PUT', body: JSON.stringify({ message: `media: ${nf} (lewat Kelola konten)`, content: b64, branch: BRANCH }) })
-  return `/media/${nf}`
+  const j = await api<{ url: string }>(`/admin/foto?nama=${encodeURIComponent(nama)}`, { method: 'POST', kunci, body: blob, headers: { 'Content-Type': 'image/jpeg' } })
+  return j.url
 }
 
-type Draf = { konten: Konten; asli: string; sha: string }
+type Draf = { konten: Konten; asli: string; versi: number }
 const beda = (d: Draf) => JSON.stringify(rapikan(d.konten)) !== JSON.stringify(rapikan(JSON.parse(d.asli)))
 
 export default function Kelola() {
   useEffect(() => tandaiTim(), [])
-  const [token, setToken] = useState(() => store.get(K_TOKEN) ?? '')
+  const [kunci, setKunci] = useState(() => store.get(K_KUNCI) ?? '')
   const [draf, setDraf] = useState<Draf | null>(() => { try { return JSON.parse(store.get(K_DRAF) ?? 'null') } catch { return null } })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -76,28 +66,34 @@ export default function Kelola() {
 
   useEffect(() => { if (draf) store.set(K_DRAF, JSON.stringify(draf)); else store.del(K_DRAF) }, [draf])
 
-  const muat = async (t = token) => {
+  const muat = async () => {
     setBusy(true); setError(''); setNotice('')
     try {
-      const j = await gh(t, PATH)
-      const teks = dariB64(j.content)
-      setDraf({ konten: JSON.parse(teks), asli: JSON.stringify(JSON.parse(teks)), sha: j.sha })
+      const j = await api<{ data: Konten | null; versi: number }>('/konten')
+      const k = lengkapiDaftar(j.data ?? (kontenBawaan as Konten))
+      setDraf({ konten: k, asli: JSON.stringify(k), versi: j.versi })
       return true
     } catch (e) { setError((e as Error).message); return false } finally { setBusy(false) }
   }
+  const masuk = async (k: string) => {
+    setBusy(true); setError('')
+    try { await api('/admin/cek', { kunci: k }) } catch (e) { setError((e as Error).message); setBusy(false); return }
+    setBusy(false)
+    store.set(K_KUNCI, k); setKunci(k)
+    if (!(draf && beda(draf))) await muat()
+  }
 
   // ambil konten terbaru saat halaman dibuka, kecuali ada perubahan yang belum terbit
-  useEffect(() => { if (token && !(draf && beda(draf))) muat() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (kunci && !(draf && beda(draf))) muat() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!token && adminMasuk)
-    return <Masuk onMasuk={async (t) => { if (await muat(t)) { store.set(K_TOKEN, t); setToken(t) } }} onBatal={() => { setAdminMasuk(false); setError('') }} busy={busy} error={error} />
-  if (!token) return <ModeUsulan onAdmin={() => setAdminMasuk(true)} />
+  if (!kunci && adminMasuk) return <Masuk onMasuk={masuk} onBatal={() => { setAdminMasuk(false); setError('') }} busy={busy} error={error} />
+  if (!kunci) return <ModeUsulan onAdmin={() => setAdminMasuk(true)} />
 
-  const keluar = () => { store.del(K_TOKEN); store.del(K_DRAF); setToken(''); setDraf(null); setError(''); setNotice('') }
+  const keluar = () => { store.del(K_KUNCI); store.del(K_DRAF); setKunci(''); setDraf(null); setError(''); setNotice('') }
 
   return (
     <div>
-      <PageHeader title="Kelola konten" subtitle="Mode admin: perubahan langsung terbit." back="/pengaturan"
+      <PageHeader title="Kelola konten" subtitle="Mode admin: perubahan langsung tayang setelah Terbitkan." back="/pengaturan"
         action={<button onClick={keluar} className="mt-1 shrink-0 rounded-full border border-garis px-3 py-1.5 text-sm font-semibold text-redup">Keluar</button>} />
       {error && <p role="alert" className="mx-5 mb-4 rounded-xl border border-bata/30 bg-bata/5 px-3 py-2.5 text-sm text-bata">{error}</p>}
       {notice && <p role="status" className="mx-5 mb-4 rounded-xl border border-nabawi/20 bg-nabawi-muda px-3 py-2.5 text-sm text-nabawi">{notice}</p>}
@@ -106,7 +102,7 @@ export default function Kelola() {
           <Button className="w-full" onClick={() => muat()} disabled={busy}>{busy ? 'Mengambil konten…' : 'Muat ulang'}</Button>
         </div>
       ) : (
-        <Editor draf={draf} setDraf={setDraf} token={token} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} muat={() => muat()} />
+        <Editor draf={draf} setDraf={setDraf} kunci={kunci} busy={busy} setBusy={setBusy} setError={setError} setNotice={setNotice} muat={() => muat()} />
       )}
     </div>
   )
@@ -116,26 +112,20 @@ function Masuk({ onMasuk, onBatal, busy, error }: { onMasuk: (t: string) => void
   const [t, setT] = useState('')
   return (
     <div>
-      <PageHeader title="Masuk sebagai admin" subtitle="Admin bisa menerbitkan langsung dan mengunggah foto." back="/pengaturan" />
+      <PageHeader title="Masuk sebagai admin" subtitle="Admin bisa menerbitkan langsung, mengunggah foto, dan menerima usulan." back="/pengaturan" />
       <div className="space-y-4 px-5">
-        <p className="text-[0.97rem] leading-relaxed">Perubahan dari admin muncul di aplikasi semua orang sekitar 2 menit setelah menekan <b>Terbitkan</b>. Anggota tim lain cukup memakai <button onClick={onBatal} className="font-semibold text-nabawi underline">Kirim usulan</button>, tanpa kunci.</p>
-        <ol className="space-y-3 rounded-2xl border border-garis bg-white p-4 text-[0.95rem]">
-          <li className="flex gap-3"><Nomor n={1} /><span>Pastikan kamu punya akun GitHub dan sudah <b>diundang</b> pemilik repo. Cukup sekali.</span></li>
-          <li className="flex gap-3"><Nomor n={2} /><span>Buat kunci akses di <a href={TOKEN_URL} target="_blank" rel="noreferrer" className="font-semibold text-nabawi underline">halaman ini</a>. Pilih repositori <b>pejuang-umrah-mandiri</b> saja, lalu di bagian izin pilih <b>Contents: Read and write</b>. Salin kunci yang muncul.</span></li>
-          <li className="flex gap-3"><Nomor n={3} /><span>Tempel kuncinya di bawah. Kunci hanya disimpan di perangkat ini.</span></li>
-        </ol>
-        <Field label="Kunci akses GitHub">
-          <input className={inputClass} value={t} onChange={(e) => setT(e.target.value.trim())} placeholder="github_pat_…" autoComplete="off" spellCheck={false} />
+        <p className="text-[0.97rem] leading-relaxed">Pakai <b>kunci admin</b> yang sama dengan halaman Admin lisensi. Perubahan langsung muncul di aplikasi semua orang setelah menekan <b>Terbitkan</b>. Anggota tim lain cukup memakai <button onClick={onBatal} className="font-semibold text-nabawi underline">Kirim usulan</button>, tanpa kunci.</p>
+        <Field label="Kunci admin">
+          <input className={inputClass} type="password" value={t} onChange={(e) => setT(e.target.value.trim())} autoComplete="off" spellCheck={false} />
         </Field>
         {error && <p role="alert" className="rounded-xl border border-bata/30 bg-bata/5 px-3 py-2.5 text-sm text-bata">{error}</p>}
         <Button className="w-full" disabled={!t || busy} onClick={() => onMasuk(t)}>{busy ? 'Memeriksa kunci…' : 'Masuk'}</Button>
-        <p className="text-xs text-redup">Jangan bagikan kunci ini ke orang lain. Kalau HP hilang, hapus kuncinya dari halaman pengaturan GitHub.</p>
+        <p className="text-xs text-redup">Kunci hanya disimpan di perangkat ini. Jangan bagikan ke orang lain.</p>
       </div>
     </div>
   )
 }
 
-const Nomor = ({ n }: { n: number }) => <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-nabawi-muda text-sm font-bold text-nabawi">{n}</span>
 
 // ── Daftar + formulir, dipakai mode admin dan mode usulan ─────────────────
 type DataJenis = { ibadah: IbadahData; tempat: TempatData; tips: TipData; perlengkapan: Produk }
@@ -148,7 +138,7 @@ function Daftar({ konten: k, labelSimpan, unggah, onSimpan, onHapus, onKategori 
   konten: Konten; labelSimpan: string; unggah?: Unggah
   onSimpan: <J extends Jenis>(jenis: J, i: number | null, data: DataJenis[J]) => void
   onHapus: (jenis: Jenis, i: number) => void
-  onKategori?: () => void
+  onKategori?: (j: 'ibadah' | 'tempat') => void
 }) {
   // Dari tombol tim di Panduan: /kelola?jenis=tempat&ubah=<id> atau &baru=1
   const [awal] = useState(() => {
@@ -181,7 +171,8 @@ function Daftar({ konten: k, labelSimpan, unggah, onSimpan, onHapus, onKategori 
       <div className="px-5">
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => setEdit({ jenis: tab, i: null })}>+ Tambah {tambahLabel}</Button>
-          {tab === 'ibadah' && onKategori && <Button variant="ghost" onClick={onKategori}>Kategori</Button>}
+          {tab === 'ibadah' && onKategori && <Button variant="ghost" onClick={() => onKategori('ibadah')}>Kategori</Button>}
+          {tab === 'tempat' && onKategori && <Button variant="ghost" onClick={() => onKategori('tempat')}>Kota & jenis</Button>}
         </div>
         <ul className="mt-4 divide-y divide-batu rounded-2xl border border-garis bg-white">
           {items.map((t, i) => (
@@ -203,7 +194,7 @@ function Daftar({ konten: k, labelSimpan, unggah, onSimpan, onHapus, onKategori 
           onClose={() => setEdit(null)} onSimpan={(d) => { onSimpan('ibadah', edit.i, d); setEdit(null) }} onHapus={hapus} />
       )}
       {edit?.jenis === 'tempat' && (
-        <TempatSheet awal={edit.i == null ? null : k.tempat[edit.i]} labelSimpan={labelSimpan} unggah={unggah}
+        <TempatSheet awal={edit.i == null ? null : k.tempat[edit.i]} kota={[...daftarKota(k)]} jenis={[...daftarJenis(k)]} labelSimpan={labelSimpan} unggah={unggah}
           onClose={() => setEdit(null)} onSimpan={(d) => { onSimpan('tempat', edit.i, d); setEdit(null) }} onHapus={hapus} />
       )}
       {edit?.jenis === 'tips' && (
@@ -218,15 +209,46 @@ function Daftar({ konten: k, labelSimpan, unggah, onSimpan, onHapus, onKategori 
   )
 }
 
-function Editor({ draf, setDraf, token, busy, setBusy, setError, setNotice, muat }: {
-  draf: Draf; setDraf: (d: Draf | null) => void; token: string; busy: boolean
+/** Ganti nama kategori: gaya (ikon & warna) ikut pindah. */
+function pindahGaya(k: Konten, jenis: 'ibadah' | 'tempat', lama?: string, baru?: string) {
+  if (!lama || !k.gaya?.[`${jenis}:${lama}`]) return k.gaya
+  const { [`${jenis}:${lama}`]: g, ...lain } = k.gaya
+  return baru ? { ...lain, [`${jenis}:${baru}`]: g } : lain
+}
+const aturGaya = (k: Konten, kunci: string, g: Gaya) => ({ ...k, gaya: { ...(k.gaya ?? {}), [kunci]: g } })
+
+type UsulanMasuk = { id: number; dari: string | null; dibuat: number; usulan: Usulan }
+const AKSI_LABEL = { tambah: 'Tambah', ubah: 'Ubah', hapus: 'Hapus' } as const
+const judulUsulan = (u: Usulan) => `${AKSI_LABEL[u.aksi]} ${LABEL_JENIS[u.jenis].toLowerCase()} "${u.data ? namaItem(u.data) : u.sasaran ?? ''}"`
+
+function Editor({ draf, setDraf, kunci, busy, setBusy, setError, setNotice, muat }: {
+  draf: Draf; setDraf: (d: Draf | null) => void; kunci: string; busy: boolean
   setBusy: (b: boolean) => void; setError: (s: string) => void; setNotice: (s: string) => void; muat: () => void
 }) {
   const [masalah, setMasalah] = useState<string[]>([])
-  const [kategoriBuka, setKategoriBuka] = useState(false)
+  const [daftarBuka, setDaftarBuka] = useState<'ibadah' | 'tempat' | null>(null)
+  const [usulan, setUsulan] = useState<UsulanMasuk[]>([])
+  const [diterima, setDiterima] = useState<number[]>([])
   const k = draf.konten
   const berubah = useMemo(() => beda(draf), [draf])
   const ubah = (konten: Konten) => { setDraf({ ...draf, konten }); setNotice('') }
+
+  useEffect(() => {
+    api<{ usulan: UsulanMasuk[] }>('/admin/usulan', { kunci }).then((j) => setUsulan(j.usulan)).catch(() => {})
+  }, [kunci])
+
+  const tandai = async (id: number, status: 'diterima' | 'ditolak') => {
+    await api('/admin/usulan/tandai', kirimJson('POST', { id, status }, kunci)).catch(() => {})
+    setUsulan((xs) => xs.filter((x) => x.id !== id))
+  }
+  const terima = (u: UsulanMasuk) => {
+    try {
+      ubah(terapkanUsulan(k, u.usulan))
+      setDiterima((xs) => [...xs, u.id])
+      setUsulan((xs) => xs.filter((x) => x.id !== u.id))
+      setError('')
+    } catch (e) { setError(`Usulan "${judulUsulan(u.usulan)}" belum bisa diterapkan: ${(e as Error).message}`) }
+  }
 
   const terbitkan = async () => {
     const bersih = rapikan(k)
@@ -235,22 +257,42 @@ function Editor({ draf, setDraf, token, busy, setBusy, setError, setNotice, muat
     if (m.length) return
     setBusy(true); setError('')
     try {
-      const teks = JSON.stringify(bersih, null, 2) + '\n'
-      const j = await gh(token, PATH, { method: 'PUT', body: JSON.stringify({ message: 'konten: perbarui Panduan (lewat Kelola konten)', content: keB64(teks), sha: draf.sha, branch: BRANCH }) })
-      setDraf({ konten: bersih, asli: JSON.stringify(bersih), sha: j.content.sha })
-      setNotice('Terbit! Perubahan muncul di aplikasi sekitar 2 menit lagi. Pengguna akan melihatnya saat membuka aplikasi berikutnya.')
+      const j = await api<{ versi: number }>('/admin/konten', kirimJson('PUT', { data: bersih, versiDasar: draf.versi }, kunci))
+      setDraf({ konten: bersih, asli: JSON.stringify(bersih), versi: j.versi })
+      simpanKonten(bersih, j.versi)
+      for (const id of diterima) await tandai(id, 'diterima')
+      setDiterima([])
+      setNotice('Terbit! Perubahan sudah tayang. HP lain mendapatkannya saat membuka aplikasi berikutnya.')
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   return (
     <div className="pb-28">
-      <Daftar konten={k} labelSimpan="Simpan" unggah={(file, nama) => unggahFoto(token, file, nama)} onKategori={() => setKategoriBuka(true)}
+      {usulan.length > 0 && (
+        <section className="mx-5 mb-4 rounded-2xl border border-emas/50 bg-emas-muda p-4">
+          <p className="font-bold">Usulan masuk ({usulan.length})</p>
+          <p className="mt-0.5 text-sm text-redup">Terima untuk memasukkannya ke draf, lalu Terbitkan. Tolak untuk membuangnya.</p>
+          <ul className="mt-3 space-y-2">
+            {usulan.map((u) => (
+              <li key={u.id} className="rounded-xl bg-white p-3">
+                <p className="font-semibold leading-snug">{judulUsulan(u.usulan)}</p>
+                <p className="text-xs text-redup">{u.dari ? `Dari ${u.dari}, ` : ''}{new Date(u.dibuat).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Button variant="ghost" onClick={() => tandai(u.id, 'ditolak')}>Tolak</Button>
+                  <Button onClick={() => terima(u)}>Terima</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <Daftar konten={k} labelSimpan="Simpan" unggah={(file, nama) => unggahFoto(kunci, file, nama)} onKategori={setDaftarBuka}
         onSimpan={(jenis, i, data) => {
           const xs = [...(k[jenis] ?? [])] as unknown[]
           if (i == null) xs.push(data); else xs[i] = data
           let baru = { ...k, [jenis]: xs } as Konten
           if (jenis === 'ibadah' && !baru.kategoriIbadah.includes((data as IbadahData).kategori)) baru = { ...baru, kategoriIbadah: [...baru.kategoriIbadah, (data as IbadahData).kategori] }
-          ubah(baru)
+          ubah(lengkapiDaftar(baru))
         }}
         onHapus={(jenis, i) => ubah({ ...k, [jenis]: ((k[jenis] ?? []) as unknown[]).filter((_, j) => j !== i) } as Konten)} />
       <div className="px-5">
@@ -262,12 +304,40 @@ function Editor({ draf, setDraf, token, busy, setBusy, setError, setNotice, muat
           </div>
         )}
       </div>
-      {kategoriBuka && <KategoriSheet konten={k} onClose={() => setKategoriBuka(false)} onUbah={ubah} />}
+      {daftarBuka === 'ibadah' && (
+        <Sheet title="Kategori ibadah" onClose={() => setDaftarBuka(null)}>
+          <div className="pb-6">
+            <DaftarNama judul="Urutan di sini menjadi urutan kotak di tab Ibadah. Ketuk kotak kecil untuk mengganti ikon dan warnanya." items={k.kategoriIbadah} contoh="Doa-doa"
+              pakai={(n) => k.ibadah.filter((x) => x.kategori === n).length}
+              gaya={(n) => k.gaya?.[`ibadah:${n}`]} onGaya={(n, g) => ubah(aturGaya(k, `ibadah:${n}`, g))}
+              onUbah={(items, lama, baru) => ubah({ ...k, kategoriIbadah: items, gaya: pindahGaya(k, 'ibadah', lama, baru), ibadah: lama ? k.ibadah.map((x) => (x.kategori === lama ? { ...x, kategori: baru! } : x)) : k.ibadah })} />
+          </div>
+        </Sheet>
+      )}
+      {daftarBuka === 'tempat' && (
+        <Sheet title="Kota & jenis destinasi" onClose={() => setDaftarBuka(null)}>
+          <div className="space-y-6 pb-6">
+            <section>
+              <h3 className="mb-1 font-bold">Jenis</h3>
+              <DaftarNama judul="Tiap jenis jadi satu kotak di tab Destinasi. Ketuk kotak kecil untuk mengganti ikon dan warnanya." items={[...daftarJenis(k)]} contoh="Wisata alam"
+                pakai={(n) => k.tempat.filter((x) => x.kategori === n).length}
+                gaya={(n) => k.gaya?.[`tempat:${n}`]} onGaya={(n, g) => ubah(aturGaya(k, `tempat:${n}`, g))}
+                onUbah={(items, lama, baru) => ubah({ ...k, jenisTempat: items, gaya: pindahGaya(k, 'tempat', lama, baru), tempat: lama ? k.tempat.map((x) => (x.kategori === lama ? { ...x, kategori: baru! } : x)) : k.tempat })} />
+            </section>
+            <section>
+              <h3 className="mb-1 font-bold">Kota</h3>
+              <DaftarNama judul="Di dalam tiap jenis, tempat dikelompokkan per kota sesuai urutan ini." items={[...daftarKota(k)]} contoh="Thaif"
+                pakai={(n) => k.tempat.filter((x) => x.kota === n).length}
+                onUbah={(items, lama, baru) => ubah({ ...k, kotaTempat: items, tempat: lama ? k.tempat.map((x) => (x.kota === lama ? { ...x, kota: baru! } : x)) : k.tempat })} />
+            </section>
+          </div>
+        </Sheet>
+      )}
       {berubah && (
         <div className="pb-safe fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-garis bg-white px-5 pt-3">
           <p className="mb-2 text-sm font-semibold">Ada perubahan yang belum terbit.</p>
           <div className="mb-3 grid grid-cols-[1fr_2fr] gap-2">
-            <Button variant="ghost" onClick={() => setDraf({ ...draf, konten: JSON.parse(draf.asli) })} disabled={busy}>Batalkan</Button>
+            <Button variant="ghost" onClick={() => { setDraf({ ...draf, konten: JSON.parse(draf.asli) }); setDiterima([]) }} disabled={busy}>Batalkan</Button>
             <Button onClick={terbitkan} disabled={busy}>{busy ? 'Menerbitkan…' : 'Terbitkan'}</Button>
           </div>
         </div>
@@ -276,39 +346,74 @@ function Editor({ draf, setDraf, token, busy, setBusy, setError, setNotice, muat
   )
 }
 
-/** Kelola urutan dan nama kategori ibadah (khusus admin). */
-function KategoriSheet({ konten: k, onClose, onUbah }: { konten: Konten; onClose: () => void; onUbah: (k: Konten) => void }) {
+/** Daftar nama (kategori/kota/jenis): ganti nama, urutkan, hapus yang tidak dipakai, tambah. */
+function DaftarNama({ judul, items, contoh, pakai, onUbah, gaya, onGaya }: {
+  judul: string; items: string[]; contoh: string; pakai: (nama: string) => number
+  onUbah: (items: string[], namaLama?: string, namaBaru?: string) => void
+  gaya?: (nama: string) => Gaya | undefined; onGaya?: (nama: string, g: Gaya) => void
+}) {
   const [baru, setBaru] = useState('')
-  const pakai = (nama: string) => k.ibadah.filter((x) => x.kategori === nama).length
-  const ganti = (i: number, nama: string) => {
-    const lama = k.kategoriIbadah[i]
-    onUbah({ ...k, kategoriIbadah: k.kategoriIbadah.map((x, j) => (j === i ? nama : x)), ibadah: k.ibadah.map((x) => (x.kategori === lama ? { ...x, kategori: nama } : x)) })
-  }
+  const [pilihGaya, setPilihGaya] = useState<number | null>(null)
+  const ganti = (i: number, nama: string) => onUbah(items.map((x, j) => (j === i ? nama : x)), items[i], nama)
   const geser = (i: number, d: number) => {
-    const xs = [...k.kategoriIbadah]; const j = i + d
+    const xs = [...items]; const j = i + d
     if (j < 0 || j >= xs.length) return
-    ;[xs[i], xs[j]] = [xs[j], xs[i]]; onUbah({ ...k, kategoriIbadah: xs })
+    ;[xs[i], xs[j]] = [xs[j], xs[i]]; onUbah(xs)
   }
+  const ada = items.some((x) => x.trim().toLowerCase() === baru.trim().toLowerCase())
   return (
-    <Sheet title="Kategori ibadah" onClose={onClose}>
-      <div className="space-y-3 pb-6">
-        <p className="text-sm text-redup">Urutan di sini menjadi urutan di tab Ibadah.</p>
-        {k.kategoriIbadah.map((nama, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <input className={inputClass} value={nama} onChange={(e) => ganti(i, e.target.value)} aria-label={`Nama kategori ${i + 1}`} />
-            <button onClick={() => geser(i, -1)} disabled={i === 0} className="rounded-lg border border-garis px-2.5 py-2 disabled:opacity-30" aria-label="Naikkan">↑</button>
-            <button onClick={() => geser(i, 1)} disabled={i === k.kategoriIbadah.length - 1} className="rounded-lg border border-garis px-2.5 py-2 disabled:opacity-30" aria-label="Turunkan">↓</button>
-            <button onClick={() => onUbah({ ...k, kategoriIbadah: k.kategoriIbadah.filter((_, j) => j !== i) })} disabled={pakai(nama) > 0}
-              title={pakai(nama) > 0 ? 'Masih dipakai materi' : 'Hapus'} className="rounded-lg border border-bata/30 px-2.5 py-2 text-bata disabled:opacity-30" aria-label="Hapus kategori">×</button>
-          </div>
-        ))}
-        <p className="text-xs text-redup">Kategori yang masih dipakai materi tidak bisa dihapus.</p>
-        <div className="flex gap-2">
-          <input className={inputClass} value={baru} onChange={(e) => setBaru(e.target.value)} placeholder="Kategori baru, misal: Doa-doa" />
-          <Button disabled={!baru.trim() || k.kategoriIbadah.includes(baru.trim())} onClick={() => { onUbah({ ...k, kategoriIbadah: [...k.kategoriIbadah, baru.trim()] }); setBaru('') }}>Tambah</Button>
+    <div className="space-y-3">
+      <p className="text-sm text-redup">{judul}</p>
+      {items.map((nama, i) => {
+        const g = gaya ? gayaAkhir(nama, i, gaya(nama)) : null
+        return (
+        <div key={i}>
+        <div className="flex items-center gap-2">
+          {g && (
+            <button type="button" onClick={() => setPilihGaya(pilihGaya === i ? null : i)} aria-label={`Ganti ikon dan warna ${nama}`} aria-expanded={pilihGaya === i}
+              className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${pilihGaya === i ? 'ring-2 ring-nabawi' : ''}`} style={{ background: NADA[g.warna].bg }}>
+              <IkonBentuk ikon={g.ikon} warna={g.warna} />
+            </button>
+          )}
+          <input className={inputClass} value={nama} onChange={(e) => ganti(i, e.target.value)} aria-label={`Nama ${i + 1}`} />
+          <button onClick={() => geser(i, -1)} disabled={i === 0} className="rounded-lg border border-garis px-2.5 py-2 disabled:opacity-30" aria-label="Naikkan">↑</button>
+          <button onClick={() => geser(i, 1)} disabled={i === items.length - 1} className="rounded-lg border border-garis px-2.5 py-2 disabled:opacity-30" aria-label="Turunkan">↓</button>
+          <button onClick={() => onUbah(items.filter((_, j) => j !== i))} disabled={pakai(nama) > 0}
+            title={pakai(nama) > 0 ? 'Masih dipakai' : 'Hapus'} className="rounded-lg border border-bata/30 px-2.5 py-2 text-bata disabled:opacity-30" aria-label={`Hapus ${nama}`}>×</button>
         </div>
+        {g && pilihGaya === i && onGaya && (
+          <div className="mt-2 space-y-3 rounded-xl border border-garis bg-white p-3">
+            <p className="text-sm font-semibold">Ikon</p>
+            <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="Pilih ikon">
+              {KUNCI_BENTUK.map((b) => (
+                <button key={b} type="button" role="radio" aria-checked={g.ikon === b} aria-label={b} onClick={() => onGaya(nama, { ...gaya!(nama), ikon: b })}
+                  className={`grid aspect-square place-items-center rounded-lg ${g.ikon === b ? 'ring-2 ring-nabawi' : ''}`} style={{ background: NADA[g.warna].bg }}>
+                  <IkonBentuk ikon={b} warna={g.warna} size={20} />
+                </button>
+              ))}
+            </div>
+            <p className="text-sm font-semibold">Warna</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Pilih warna">
+              {KUNCI_NADA.map((w) => (
+                <button key={w} type="button" role="radio" aria-checked={g.warna === w} aria-label={`Warna ${w}`} onClick={() => onGaya(nama, { ...gaya!(nama), warna: w, ikon: gaya!(nama)?.ikon ?? g.ikon })}
+                  className={`h-8 w-8 rounded-full ${g.warna === w ? 'ring-2 ring-tinta ring-offset-2' : ''}`} style={{ background: NADA[w].fg }} />
+              ))}
+            </div>
+            <div className="flex justify-between text-sm font-semibold">
+              <button type="button" onClick={() => onGaya(nama, {})} className="text-redup">Kembali otomatis</button>
+              <button type="button" onClick={() => setPilihGaya(null)} className="text-nabawi">Selesai</button>
+            </div>
+          </div>
+        )}
+        </div>
+        )
+      })}
+      <p className="text-xs text-redup">Yang masih dipakai tidak bisa dihapus.</p>
+      <div className="flex gap-2">
+        <input className={inputClass} value={baru} onChange={(e) => setBaru(e.target.value)} placeholder={`Tambah baru, misal: ${contoh}`} />
+        <Button disabled={!baru.trim() || ada} onClick={() => { onUbah([...items, baru.trim()]); setBaru('') }}>Tambah</Button>
       </div>
-    </Sheet>
+    </div>
   )
 }
 
@@ -323,6 +428,21 @@ function Pilihan<T extends string>({ value, options, onChange }: { value: T; opt
         <button key={o} type="button" aria-pressed={value === o} onClick={() => onChange(o)}
           className={`rounded-full border px-4 py-2 text-sm font-semibold ${value === o ? 'border-nabawi bg-nabawi text-white' : 'border-garis bg-white text-tinta'}`}>{o}</button>
       ))}
+    </div>
+  )
+}
+
+/** Pilih dari daftar, atau tulis nama baru (ikut masuk daftar saat disimpan). */
+function PilihAtauBaru({ value, options, onChange, contoh }: { value: string; options: string[]; onChange: (v: string) => void; contoh: string }) {
+  const [baru, setBaru] = useState(!!value && !options.includes(value))
+  return (
+    <div className="space-y-2">
+      <Pilihan value={baru ? '' : value} options={options} onChange={(v) => { setBaru(false); onChange(v) }} />
+      {baru ? (
+        <input className={inputClass} autoFocus value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Nama baru, misal: ${contoh}`} />
+      ) : (
+        <button type="button" onClick={() => { setBaru(true); onChange('') }} className="text-sm font-semibold text-nabawi">+ Tambah baru</button>
+      )}
     </div>
   )
 }
@@ -520,20 +640,20 @@ function IbadahSheet({ awal, kategori, labelSimpan, unggah, onClose, onSimpan, o
   )
 }
 
-function TempatSheet({ awal, labelSimpan, unggah, onClose, onSimpan, onHapus }: { awal: TempatData | null; labelSimpan: string; unggah?: Unggah; onClose: () => void; onSimpan: (t: TempatData) => void; onHapus?: () => void }) {
+function TempatSheet({ awal, kota, jenis, labelSimpan, unggah, onClose, onSimpan, onHapus }: { awal: TempatData | null; kota: string[]; jenis: string[]; labelSimpan: string; unggah?: Unggah; onClose: () => void; onSimpan: (t: TempatData) => void; onHapus?: () => void }) {
   const [d, setD] = useState({
-    nama: awal?.nama ?? '', kota: awal?.kota ?? KOTA_LIST[0], kategori: awal?.kategori ?? KATEGORI_LIST[0], ringkas: awal?.ringkas ?? '',
+    nama: awal?.nama ?? '', kota: awal?.kota ?? kota[0] ?? '', kategori: awal?.kategori ?? jenis[0] ?? '', ringkas: awal?.ringkas ?? '',
     isi: (awal?.isi ?? []).join('\n\n'), tips: (awal?.tips ?? []).join('\n'), maps: awal?.maps ?? '', media: awal?.media ?? [], produk: awal?.produk ?? [],
   })
   const set = (p: Partial<typeof d>) => setD({ ...d, ...p })
-  const siap = !!(d.nama.trim() && d.ringkas.trim() && d.isi.trim() && mediaOk(d.media) && produkOk(d.produk))
+  const siap = !!(d.nama.trim() && d.kota.trim() && d.kategori.trim() && d.ringkas.trim() && d.isi.trim() && mediaOk(d.media) && produkOk(d.produk))
   return (
     <SheetForm judul={awal ? 'Ubah tempat' : 'Tambah tempat'} labelSimpan={labelSimpan} siap={siap} labelHapus="tempat ini" onClose={onClose} onHapus={onHapus}
-      kurang="Isi nama, ringkasan, dan penjelasan. Pastikan semua link dikenali."
-      onSimpan={() => onSimpan({ nama: d.nama.trim(), kota: d.kota, kategori: d.kategori, ringkas: d.ringkas.trim(), isi: paragraf(d.isi), tips: baris(d.tips), maps: d.maps.trim(), media: d.media, produk: d.produk })}>
+      kurang="Isi nama, kota, jenis, ringkasan, dan penjelasan. Pastikan semua link dikenali."
+      onSimpan={() => onSimpan({ nama: d.nama.trim(), kota: d.kota.trim(), kategori: d.kategori.trim(), ringkas: d.ringkas.trim(), isi: paragraf(d.isi), tips: baris(d.tips), maps: d.maps.trim(), media: d.media, produk: d.produk })}>
       <Field label="Nama tempat"><input className={inputClass} value={d.nama} onChange={(e) => set({ nama: e.target.value })} placeholder="Contoh: Masjid Quba" /></Field>
-      <Field label="Kota"><Pilihan value={d.kota} options={KOTA_LIST} onChange={(kota) => set({ kota })} /></Field>
-      <Field label="Jenis"><Pilihan value={d.kategori} options={KATEGORI_LIST} onChange={(kategori) => set({ kategori })} /></Field>
+      <Field label="Kota"><PilihAtauBaru value={d.kota} options={kota} onChange={(kota) => set({ kota })} contoh="Thaif" /></Field>
+      <Field label="Jenis"><PilihAtauBaru value={d.kategori} options={jenis} onChange={(kategori) => set({ kategori })} contoh="Wisata alam" /></Field>
       <Field label="Ringkasan" hint="Satu kalimat pendek. Muncul di daftar."><input className={inputClass} value={d.ringkas} onChange={(e) => set({ ringkas: e.target.value })} placeholder="Contoh: Masjid pertama yang dibangun Rasulullah." /></Field>
       <Field label="Foto dan video" hint="Media pertama jadi gambar di daftar dan tampil paling atas.">
         <MediaEditor value={d.media} onChange={(media) => set({ media })} unggah={unggah} nama={d.nama} />
@@ -566,56 +686,22 @@ function TipSheet({ awal, labelSimpan, unggah, onClose, onSimpan, onHapus }: { a
   )
 }
 
-// ── Mode usulan: tanpa kunci. Tiap perubahan dikirim sebagai issue GitHub yang sudah terisi. ──
-const ISSUE_URL = `https://github.com/${REPO}/issues/new`
-const AKSI_LABEL = { tambah: 'Tambah', ubah: 'Ubah', hapus: 'Hapus' } as const
-
-function isiIssue(u: Usulan, dari: string) {
-  const nama = u.data ? namaItem(u.data) : u.sasaran ?? ''
-  const jenis = LABEL_JENIS[u.jenis].toLowerCase()
-  const judul = `Usulan konten: ${AKSI_LABEL[u.aksi].toLowerCase()} ${jenis} "${nama}"`
-  const L: string[] = [PENANDA_USULAN, `### ${AKSI_LABEL[u.aksi]} ${jenis}: ${nama}`]
-  if (dari.trim()) L.push(`Dari: ${dari.trim()}`)
-  if (u.aksi === 'ubah' && u.sasaran && u.sasaran !== nama) L.push(`Mengganti: ${u.sasaran}`)
-  const d = u.data
-  const produkBaris = (p: Produk) => `- ${p.nama}: ${p.url}${p.harga ? ` (${p.harga})` : ''}${p.catatan ? `: ${p.catatan}` : ''}`
-  if (d && 'url' in d) {
-    L.push('', produkBaris(d))
-    if (d.checklist) L.push(`**Tombol Beli di checklist:** ${d.checklist}`)
-    L.push('')
-  } else if (d) {
-    L.push('')
-    if ('kota' in d) L.push(`**Kota:** ${d.kota} · **Jenis:** ${d.kategori}`)
-    if ('doa' in d) L.push(`**Kategori:** ${d.kategori}`)
-    L.push(`**Ringkasan:** ${d.ringkas}`, '')
-    if (d.isi.length) L.push('**Penjelasan**', ...d.isi.flatMap((p) => [p, '']))
-    const poin = 'tips' in d ? d.tips : d.poin
-    if (poin.length) L.push(`**${'tips' in d ? 'Tips' : 'Poin'}**`, ...poin.map((x) => `- ${x}`), '')
-    if ('doa' in d && d.doa.length) L.push('**Doa**', ...d.doa.flatMap((x) => [x.arab, x.latin ? `_${x.latin}_` : '', x.arti, x.sumber ? `(${x.sumber})` : '', '']))
-    if (d.media.length) L.push('**Foto & video**', ...d.media.map((m) => `- ${m.url}${m.mulai ? ` (mulai ${m.mulai})` : ''}${m.keterangan ? `: ${m.keterangan}` : ''}`), '')
-    if ('maps' in d && d.maps) L.push(`**Maps:** ${d.maps}`, '')
-    if (d.produk?.length) L.push('**Rekomendasi produk**', ...d.produk.map(produkBaris), '')
-  }
-  if (u.aksi === 'hapus') L.push('', 'Minta dihapus dari aplikasi.', '')
-  L.push('---', 'Pemilik repo: beri label **disetujui** untuk menerbitkan usulan ini.', '', '<details><summary>Data untuk sistem (jangan diubah)</summary>', '', '```json', JSON.stringify(u), '```', '', '</details>')
-  return { judul, body: L.join('\n') }
-}
-
+// ── Mode usulan: tanpa kunci. Tiap perubahan dikirim ke server, admin yang menerbitkan. ──
 function ModeUsulan({ onAdmin }: { onAdmin: () => void }) {
-  const konten = kontenTayang as Konten
+  const konten = lengkapiDaftar(kontenSekarang())
   const [kirim, setKirim] = useState<Usulan | null>(null)
   const sasaran = (jenis: Jenis, i: number) => namaItem((konten[jenis] ?? [])[i])
   return (
     <div>
       <PageHeader title="Kelola konten" subtitle="Usulkan materi ibadah, tempat, dan tips untuk tab Panduan." back="/pengaturan" />
       <div className="mx-5 mb-4 rounded-2xl border border-nabawi/20 bg-nabawi-muda p-4 text-sm leading-relaxed">
-        Tambah atau ubah konten di bawah, lalu kirim sebagai usulan. Tim admin memeriksanya dulu sebelum tayang di aplikasi. Kamu cukup punya akun GitHub.
+        Tambah atau ubah konten di bawah, lalu kirim sebagai usulan. Tim admin memeriksanya dulu sebelum tayang di aplikasi. Tidak perlu akun apa pun.
       </div>
       <Daftar konten={konten} labelSimpan="Lanjut kirim usulan"
         onSimpan={(jenis, i, data) => setKirim({ aksi: i == null ? 'tambah' : 'ubah', jenis, sasaran: i == null ? null : sasaran(jenis, i), data } as Usulan)}
         onHapus={(jenis, i) => setKirim({ aksi: 'hapus', jenis, sasaran: sasaran(jenis, i), data: null } as Usulan)} />
       <div className="px-5 pt-6 pb-10">
-        <button onClick={onAdmin} className="text-sm font-semibold text-redup underline">Admin? Masuk dengan kunci akses</button>
+        <button onClick={onAdmin} className="text-sm font-semibold text-redup underline">Admin? Masuk dengan kunci admin</button>
       </div>
       {kirim && <KirimSheet usulan={kirim} onClose={() => setKirim(null)} />}
     </div>
@@ -624,30 +710,29 @@ function ModeUsulan({ onAdmin }: { onAdmin: () => void }) {
 
 function KirimSheet({ usulan, onClose }: { usulan: Usulan; onClose: () => void }) {
   const [dari, setDari] = useState(() => store.get(K_NAMA) ?? '')
-  const [terkirim, setTerkirim] = useState<'' | 'url' | 'salin'>('')
-  const { judul, body } = isiIssue(usulan, dari)
-  const buka = async () => {
+  const [status, setStatus] = useState<'' | 'kirim' | 'ok'>('')
+  const [err, setErr] = useState('')
+  const kirim = async () => {
     store.set(K_NAMA, dari)
-    const url = `${ISSUE_URL}?title=${encodeURIComponent(judul)}&body=${encodeURIComponent(body)}`
-    if (url.length <= 7500) { window.open(url, '_blank', 'noopener'); setTerkirim('url'); return }
-    // teks terlalu panjang untuk link: salin ke clipboard, lalu buka issue kosong
-    try { await navigator.clipboard.writeText(body) } catch { /* tetap lanjut */ }
-    window.open(`${ISSUE_URL}?title=${encodeURIComponent(judul)}&body=${encodeURIComponent('(Tempel di sini teks usulan yang sudah disalin oleh aplikasi.)')}`, '_blank', 'noopener')
-    setTerkirim('salin')
+    setStatus('kirim'); setErr('')
+    try { await api('/usulan', kirimJson('POST', { usulan, dari })); setStatus('ok') } catch (e) { setErr((e as Error).message); setStatus('') }
   }
   return (
     <Sheet title="Kirim usulan" onClose={onClose}>
       <div className="space-y-4 pb-6">
-        <p className="rounded-xl bg-batu px-3 py-2.5 font-semibold">{judul.replace('Usulan konten: ', '')}</p>
-        <Field label="Namamu (boleh kosong)" hint="Supaya tim tahu siapa yang mengusulkan."><input className={inputClass} value={dari} onChange={(e) => setDari(e.target.value)} placeholder="Contoh: Rina" /></Field>
-        <ol className="space-y-3 text-[0.95rem]">
-          <li className="flex gap-3"><Nomor n={1} /><span>Ketuk tombol di bawah. GitHub terbuka dengan usulan yang <b>sudah terisi</b>.</span></li>
-          <li className="flex gap-3"><Nomor n={2} /><span>Masuk atau daftar akun GitHub kalau diminta (gratis).</span></li>
-          <li className="flex gap-3"><Nomor n={3} /><span>Tekan <b>Create</b> atau <b>Submit new issue</b>. Selesai!</span></li>
-        </ol>
-        <Button className="w-full" onClick={buka}>Buka GitHub dan kirim</Button>
-        {terkirim === 'salin' && <p className="rounded-xl border border-emas/40 bg-emas-muda px-3 py-2.5 text-sm">Usulanmu panjang, jadi teksnya sudah <b>disalin</b>. Di GitHub, hapus teks yang ada di kolom isi, lalu tempel.</p>}
-        {terkirim && <p className="text-sm text-redup">Sesudah dikirim, sistem memeriksa usulanmu dan memberi komentar di GitHub. Kamu dapat notifikasi saat usulan disetujui dan tayang.</p>}
+        <p className="rounded-xl bg-batu px-3 py-2.5 font-semibold">{judulUsulan(usulan)}</p>
+        {status === 'ok' ? (
+          <>
+            <p className="rounded-xl border border-nabawi/20 bg-nabawi-muda px-3 py-2.5 text-sm text-nabawi">Terkirim. Terima kasih! Admin akan memeriksanya sebelum tayang di aplikasi.</p>
+            <Button className="w-full" onClick={onClose}>Selesai</Button>
+          </>
+        ) : (
+          <>
+            <Field label="Namamu (boleh kosong)" hint="Supaya tim tahu siapa yang mengusulkan."><input className={inputClass} value={dari} onChange={(e) => setDari(e.target.value)} placeholder="Contoh: Rina" /></Field>
+            {err && <p role="alert" className="rounded-xl border border-bata/30 bg-bata/5 px-3 py-2.5 text-sm text-bata">{err}</p>}
+            <Button className="w-full" disabled={status === 'kirim'} onClick={kirim}>{status === 'kirim' ? 'Mengirim…' : 'Kirim usulan'}</Button>
+          </>
+        )}
       </div>
     </Sheet>
   )

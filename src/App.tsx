@@ -19,9 +19,13 @@ import { useTripRow } from './lib/hooks'
 import { mulaiOtomatis } from './lib/akun'
 import { mulaiOtomatisGrup } from './lib/grup'
 import Aktivitas from './pages/Aktivitas'
+import { segarkanKonten } from './data/konten'
 
 mulaiOtomatis()
 mulaiOtomatisGrup()
+// konten Panduan terbaru dari server: saat dibuka dan tiap kembali ke aplikasi
+void segarkanKonten(true)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void segarkanKonten() })
 
 export default function App() {
   const trip = useTripRow()

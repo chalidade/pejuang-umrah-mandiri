@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, defaultUid, newUid, softDelete, stamp } from '../db'
 import { DEFAULT_CHECKLIST } from '../data/checklist'
-import { PERLENGKAPAN } from '../data/konten'
+import { PERLENGKAPAN, useKonten } from '../data/konten'
 import { BeliKecil, ProdukList } from '../components/Produk'
 
-const BELI = new Map(PERLENGKAPAN.filter((p) => p.checklist).map((p) => [p.checklist!.toLowerCase(), p]))
+const beliDari = () => new Map(PERLENGKAPAN.filter((p) => p.checklist).map((p) => [p.checklist!.toLowerCase(), p]))
 import { useStepList, useSteps, type StepItem } from '../lib/hooks'
 import { DaftarUrut, Pegang, TombolUbah } from '../components/Urut'
 import type { ChecklistItem } from '../db'
@@ -212,6 +212,8 @@ function StepSheet({ step, terkunci, onClose, onRemove }: { step: StepItem; terk
 }
 
 function Barang() {
+  useKonten()
+  const BELI = beliDari()
   const all = useLiveQuery(() => db.checklist.toArray(), [])
   const [draft, setDraft] = useState('')
   const [group, setGroup] = useState(Object.keys(DEFAULT_CHECKLIST)[0])

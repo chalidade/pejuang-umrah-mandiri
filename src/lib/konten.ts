@@ -2,10 +2,11 @@
 // Dipakai oleh aplikasi, halaman Kelola konten, scripts/cek-konten.ts, dan scripts/terapkan-usulan.ts.
 // Sengaja tanpa import: file ini juga dijalankan langsung oleh Node.
 
-export const KOTA_LIST = ['Makkah', 'Madinah'] as const
-export const KATEGORI_LIST = ['Ziarah', 'Kuliner', 'Belanja'] as const
-export type Kota = (typeof KOTA_LIST)[number]
-export type Kategori = (typeof KATEGORI_LIST)[number]
+/** Bawaan kalau konten belum punya daftar kota/jenis sendiri. Admin bisa menambah lewat Kelola konten. */
+export const KOTA_LIST: string[] = ['Makkah', 'Madinah']
+export const KATEGORI_LIST: string[] = ['Ziarah', 'Kuliner', 'Belanja']
+export type Kota = string
+export type Kategori = string
 
 /** Satu foto atau video. url: link YouTube/TikTok/Instagram, link foto https, atau /media/… (unggahan admin). */
 export interface Media {
@@ -60,12 +61,20 @@ export interface TipData {
 }
 export interface Konten {
   kategoriIbadah: string[]
+  /** kota untuk Destinasi, urut sesuai tampilan (bawaan: Makkah, Madinah) */
+  kotaTempat?: string[]
+  /** jenis/kategori Destinasi (bawaan: Ziarah, Kuliner, Belanja) */
+  jenisTempat?: string[]
+  /** ikon & warna kotak kategori Panduan, kunci "ibadah:<nama>" atau "tempat:<nama>" */
+  gaya?: Record<string, { ikon?: string; warna?: string }>
   ibadah: IbadahData[]
   tempat: TempatData[]
   tips: TipData[]
   /** produk perlengkapan umum, bisa ditautkan ke item checklist */
   perlengkapan?: Produk[]
 }
+export const daftarKota = (k: Pick<Konten, 'kotaTempat'>) => (k.kotaTempat?.length ? k.kotaTempat : KOTA_LIST)
+export const daftarJenis = (k: Pick<Konten, 'jenisTempat'>) => (k.jenisTempat?.length ? k.jenisTempat : KATEGORI_LIST)
 export type Jenis = 'ibadah' | 'tempat' | 'tips' | 'perlengkapan'
 export const LABEL_JENIS: Record<Jenis, string> = { ibadah: 'Materi ibadah', tempat: 'Tempat', tips: 'Tips', perlengkapan: 'Produk perlengkapan' }
 export const namaItem = (x: IbadahData | TempatData | TipData | Produk) => ('nama' in x ? x.nama : x.judul)
@@ -226,13 +235,17 @@ export function cekKonten(data: unknown): string[] {
     cekProduk(label, t?.produk, err)
   })
 
+  const kotaOk = daftarKota(d).filter((x) => !kosong(x))
+  const jenisOk = daftarJenis(d).filter((x) => !kosong(x))
+  if (new Set(kotaOk.map(slug)).size !== kotaOk.length) err.push('Ada kota destinasi yang namanya sama.')
+  if (new Set(jenisOk.map(slug)).size !== jenisOk.length) err.push('Ada jenis destinasi yang namanya sama.')
   const s2 = new Set<string>()
   d.tempat.forEach((t, i) => {
     const label = kosong(t?.nama) ? `Tempat ke-${i + 1}` : `Tempat "${t.nama}"`
     if (kosong(t?.nama)) err.push(`${label}: nama belum diisi.`)
     else unik(label, t.nama, s2)
-    if (!KOTA_LIST.includes(t?.kota as Kota)) err.push(`${label}: kota harus ${KOTA_LIST.join(' atau ')}.`)
-    if (!KATEGORI_LIST.includes(t?.kategori as Kategori)) err.push(`${label}: jenis harus ${KATEGORI_LIST.join(', ')}.`)
+    if (!kotaOk.includes(t?.kota)) err.push(`${label}: kota "${t?.kota ?? ''}" tidak ada di daftar kota.`)
+    if (!jenisOk.includes(t?.kategori)) err.push(`${label}: jenis "${t?.kategori ?? ''}" tidak ada di daftar jenis.`)
     if (kosong(t?.ringkas)) err.push(`${label}: ringkasan belum diisi.`)
     if (!ada(t?.isi)) err.push(`${label}: penjelasan belum diisi.`)
     if (!kosong(t?.maps) && !/^https:\/\//.test(t.maps)) err.push(`${label}: link Maps harus diawali https://`)
@@ -281,13 +294,19 @@ export function rapikan(k: Konten): Konten {
   const pr = (xs: Produk[] | undefined) => { const r = produk(xs); return r.length ? { produk: r } : {} }
   return {
     kategoriIbadah: bersih(k.kategoriIbadah),
+    kotaTempat: bersih([...daftarKota(k)]),
+    jenisTempat: bersih([...daftarJenis(k)]),
+    gaya: Object.fromEntries(Object.entries(k.gaya ?? {}).filter(([kunci, g]) => {
+      const [jenis, ...nama] = kunci.split(':'); const n = nama.join(':')
+      return (g?.ikon || g?.warna) && (jenis === 'ibadah' ? k.kategoriIbadah.includes(n) : jenis === 'tempat' && daftarJenis(k).includes(n))
+    })),
     ibadah: k.ibadah.map((t) => ({
       judul: t.judul.trim(), kategori: t.kategori.trim(), ringkas: t.ringkas.trim(), isi: bersih(t.isi), poin: bersih(t.poin),
       doa: (t.doa ?? []).map((x) => ({ arab: x.arab.trim(), latin: x.latin.trim(), arti: x.arti.trim(), sumber: (x.sumber ?? '').trim() })).filter((x) => x.arab || x.latin),
       media: media(t.media),
       ...pr(t.produk),
     })),
-    tempat: k.tempat.map((t) => ({ nama: t.nama.trim(), kota: t.kota, kategori: t.kategori, ringkas: t.ringkas.trim(), isi: bersih(t.isi), tips: bersih(t.tips), maps: (t.maps ?? '').trim(), media: media(t.media), ...pr(t.produk) })),
+    tempat: k.tempat.map((t) => ({ nama: t.nama.trim(), kota: t.kota.trim(), kategori: t.kategori.trim(), ringkas: t.ringkas.trim(), isi: bersih(t.isi), tips: bersih(t.tips), maps: (t.maps ?? '').trim(), media: media(t.media), ...pr(t.produk) })),
     tips: k.tips.map((t) => ({ judul: t.judul.trim(), ringkas: t.ringkas.trim(), isi: bersih(t.isi), poin: bersih(t.poin), media: media(t.media), ...pr(t.produk) })),
     perlengkapan: produk(k.perlengkapan, true),
   }
@@ -295,6 +314,16 @@ export function rapikan(k: Konten): Konten {
 
 export const mapsUrl = (t: Pick<TempatData, 'nama' | 'kota' | 'maps'>) =>
   t.maps?.trim() || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${t.nama} ${t.kota}`)}`
+
+/** Kota/jenis destinasi yang dipakai tempat tapi belum ada di daftar: tambahkan ke daftar. */
+export function lengkapiDaftar(k: Konten): Konten {
+  const kota = [...daftarKota(k)]; const jenis = [...daftarJenis(k)]
+  for (const t of k.tempat) {
+    if (t.kota?.trim() && !kota.includes(t.kota.trim())) kota.push(t.kota.trim())
+    if (t.kategori?.trim() && !jenis.includes(t.kategori.trim())) jenis.push(t.kategori.trim())
+  }
+  return { ...k, kotaTempat: kota, jenisTempat: jenis }
+}
 
 // ── Usulan lewat GitHub Issue ─────────────────────────────────────────────
 // Anggota tim mengirim usulan sebagai issue; pemilik repo memberi label "disetujui";
@@ -327,6 +356,7 @@ export function terapkanUsulan(k: Konten, u: Usulan): Konten {
   // usulan materi ibadah boleh membawa kategori baru
   if (u.jenis === 'ibadah' && u.data && !baru.kategoriIbadah.includes((u.data as IbadahData).kategori))
     baru = { ...baru, kategoriIbadah: [...baru.kategoriIbadah, (u.data as IbadahData).kategori] }
+  baru = lengkapiDaftar(baru)
   const hasil = rapikan(baru)
   const m = cekKonten(hasil)
   if (m.length) throw new Error(m.join('\n'))
