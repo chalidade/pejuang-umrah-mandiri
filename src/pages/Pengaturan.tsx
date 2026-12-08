@@ -6,7 +6,7 @@ import { useAkun } from '../lib/akun'
 import { db, saveTrip, type Trip, KURS_USD_BAWAAN } from '../db'
 import { parseAngka } from '../lib/format'
 import { useTrip } from '../lib/hooks'
-import { Button, Field, PageHeader, inputClass } from '../components/ui'
+import { Button, Field, PageHeader, inputClass, TanggalInput } from '../components/ui'
 import InstallCard from '../components/InstallCard'
 import { adalahTim, tandaiTim } from '../lib/tim'
 
@@ -44,10 +44,10 @@ export default function Pengaturan() {
         </div>
         <div className="grid gap-3 min-[420px]:grid-cols-2">
           <Field label="Tanggal berangkat">
-            <input type="date" className={inputClass} value={trip.departDate ?? ''} onChange={(e) => set({ departDate: e.target.value || undefined })} />
+            <TanggalInput value={trip.departDate ?? ''} onChange={(v) => set({ departDate: v || undefined })} label="Tanggal berangkat" />
           </Field>
           <Field label="Tanggal pulang">
-            <input type="date" className={inputClass} value={trip.returnDate ?? ''} onChange={(e) => set({ returnDate: e.target.value || undefined })} />
+            <TanggalInput value={trip.returnDate ?? ''} onChange={(v) => set({ returnDate: v || undefined })} label="Tanggal pulang" />
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">

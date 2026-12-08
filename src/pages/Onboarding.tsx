@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { db, DEFAULT_TRIP, saveTrip, stamp, type Trip } from '../db'
 import { costTotal, defaultCostRows } from '../data/costs'
 import { jutaan, parseAngka, rupiah, tanggal, today } from '../lib/format'
-import { inputClass } from '../components/ui'
+import { inputClass, TanggalInput } from '../components/ui'
 
 const TOTAL_STEPS = 3 // nama, rencana, tabungan (layar sambutan & selesai tidak dihitung)
 
@@ -230,14 +230,7 @@ export default function Onboarding({ initial }: { initial: Trip | null }) {
             <p className="mt-2 text-redup">Untuk hitung mundur dan jadwal persiapanmu.</p>
             <label className="mt-6 block">
               <span className="mb-1.5 block text-sm font-semibold">Tanggal berangkat</span>
-              <input
-                type="date"
-                min={today()}
-                disabled={unknownDate}
-                className={`${inputClass} disabled:opacity-40`}
-                value={depart}
-                onChange={(e) => setDepart(e.target.value)}
-              />
+              <TanggalInput min={today()} disabled={unknownDate} value={depart} onChange={setDepart} label="Tanggal berangkat" />
             </label>
             <button
               type="button"

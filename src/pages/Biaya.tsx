@@ -8,7 +8,7 @@ import { DaftarUrut, Pegang } from '../components/Urut'
 import Sheet from '../components/Sheet'
 import { jutaan, ketikNominal, nominal, parseAngka, rupiah, tanggal, today } from '../lib/format'
 import { hariDanOrang, toIdr, useTrip } from '../lib/hooks'
-import { Button, Field, PageHeader, Progress, Tabs, inputClass } from '../components/ui'
+import { Button, Field, PageHeader, Progress, Tabs, inputClass, TanggalInput } from '../components/ui'
 import { Uang } from '../components/Uang'
 import { ProKartu, ProSheet } from '../components/Pro'
 import { GRATIS, useLisensi } from '../lib/lisensi'
@@ -575,7 +575,7 @@ function ExpenseSheet({ draft, categories, onClose, onManage }: { draft: Draft; 
           </div>
         </Field>
         <Field label="Tanggal">
-          <input type="date" className={inputClass} value={d.date} onChange={(e) => set({ date: e.target.value })} />
+          <TanggalInput value={d.date} onChange={(v) => set({ date: v })} label="Tanggal" />
         </Field>
         <Button type="submit" className="w-full" disabled={!valid}>
           {d.id ? 'Simpan perubahan' : 'Simpan pengeluaran'}

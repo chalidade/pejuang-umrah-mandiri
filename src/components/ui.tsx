@@ -103,3 +103,23 @@ export function Progress({ value, tone = 'nabawi' }: { value: number; tone?: 'na
     </div>
   )
 }
+
+/** Kolom tanggal yang selalu tampil d/m/y (format Indonesia), apa pun bahasa HP.
+ *  Pemilih tanggal bawaan HP tetap dipakai: input aslinya transparan di atas teks. */
+export function TanggalInput({ value, onChange, min, disabled, className = '', label }: {
+  value: string; onChange: (v: string) => void; min?: string; disabled?: boolean; className?: string; label?: string
+}) {
+  const [y, m, d] = value ? value.split('-') : []
+  return (
+    <div className={`relative ${inputClass} flex items-center justify-between ${disabled ? 'opacity-40' : ''} ${className}`}>
+      <span className={value ? 'tabular-nums' : 'text-redup'}>{value ? `${d}/${m}/${y}` : 'dd/mm/yyyy'}</span>
+      <svg className="shrink-0 text-redup" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" />
+      </svg>
+      <input type="date" lang="id" min={min} disabled={disabled} value={value} aria-label={label}
+        onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.() } catch { /* sudah terbuka */ } }}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full" />
+    </div>
+  )
+}
