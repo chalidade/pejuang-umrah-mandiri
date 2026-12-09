@@ -1,6 +1,6 @@
 // Gerbang aplikasi (full premium): penjelasan aplikasi -> 4 layar fitur -> masukkan kunci lisensi / beli.
 // Tampil selama HP ini belum punya lisensi aktif. Setelah aktif, lanjut ke perkenalan (nama, tanggal, dst).
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Arrow, Skyline } from './Onboarding'
 import { TombolGoogle } from '../components/Akun'
 import { AKUN_AKTIF } from '../lib/akun'
@@ -9,6 +9,8 @@ import { BELI_URL, aktivasi, kunciLisensi } from '../lib/lisensi'
 const HARGA: string = import.meta.env.VITE_LISENSI_HARGA || 'Rp 79.000'
 const WA: string = (import.meta.env.VITE_LISENSI_WA ?? '').replace(/\D/g, '').replace(/^0/, '62')
 const linkWa = (teks: string) => `https://wa.me/${WA}?text=${encodeURIComponent(teks)}`
+const API = (import.meta.env.VITE_LISENSI_API ?? '').replace(/\/+$/, '')
+const K_PESANAN = 'pum-pesanan'
 const LINK_BELI = BELI_URL || (WA ? linkWa('Assalamualaikum, saya mau beli lisensi Pejuang Umrah Mandiri.') : '')
 
 function Titik({ i, n, terang }: { i: number; n: number; terang?: boolean }) {
@@ -55,7 +57,8 @@ const Kartu = ({ className = '', children }: { className?: string; children: Rea
 )
 
 export default function Gerbang() {
-  const [s, setS] = useState(0)
+  // kembali dari halaman bayar BorderPay (?bayar=<ref>) atau ada pesanan yang belum selesai: langsung ke layar aktivasi
+  const [s, setS] = useState(() => (new URLSearchParams(location.search).get('bayar') || localStorage.getItem(K_PESANAN) ? 5 : 0))
   const nav = { lanjut: () => { setS((x) => x + 1); window.scrollTo(0, 0) }, lewati: () => setS(5) }
 
   if (s === 0) {
@@ -185,7 +188,101 @@ export default function Gerbang() {
   return <Aktivasi kembali={() => setS(0)} />
 }
 
+type Pesanan = { ref: string; pay_url?: string }
+const bacaPesanan = (): Pesanan | null => {
+  const dariUrl = new URLSearchParams(location.search).get('bayar')
+  let simpan: Pesanan | null = null
+  try { simpan = JSON.parse(localStorage.getItem(K_PESANAN) ?? 'null') } catch { /* rusak */ }
+  return dariUrl ? (simpan?.ref === dariUrl ? simpan : { ref: dariUrl }) : simpan
+}
+
+/** Menunggu pembayaran BorderPay lunas, lalu kunci lisensi langsung diaktifkan di HP ini. */
+function MenungguBayar({ pesanan, batal }: { pesanan: Pesanan; batal: () => void }) {
+  const [info, setInfo] = useState<{ status: string; kunci: string | null } | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let hidup = true
+    const cek = async () => {
+      try {
+        const r = await fetch(`${API}/beli/${encodeURIComponent(pesanan.ref)}`, { cache: 'no-store' })
+        const j = await r.json()
+        if (!hidup) return
+        if (!r.ok) { setErr(j.error ?? 'Pesanan tidak ditemukan.'); return }
+        setInfo(j)
+        if (j.kunci) {
+          try { await aktivasi(j.kunci) } catch (e) { setErr((e as Error).message); return }
+          localStorage.removeItem(K_PESANAN)
+          history.replaceState(null, '', location.pathname)
+          return
+        }
+      } catch { /* offline: coba lagi */ }
+      if (hidup) t = setTimeout(cek, 4000)
+    }
+    let t = setTimeout(cek, 0)
+    return () => { hidup = false; clearTimeout(t) }
+  }, [pesanan.ref])
+  const kedaluwarsa = info?.status === 'expired' || info?.status === 'failed'
+  return (
+    <section className="mt-5 rounded-2xl border border-nabawi/25 bg-nabawi-muda p-4">
+      {info?.kunci ? (
+        <>
+          <p className="font-bold">Pembayaran diterima. Alhamdulillah!</p>
+          <p className="mt-1 text-sm">Kunci lisensimu (simpan baik-baik, juga untuk HP partner):</p>
+          <p className="mt-2 rounded-xl bg-white px-3 py-2.5 text-center font-mono text-lg font-bold tracking-wider select-all">{info.kunci}</p>
+          <p className="mt-2 text-sm text-redup">{err || 'Mengaktifkan di HP ini…'}</p>
+        </>
+      ) : kedaluwarsa ? (
+        <>
+          <p className="font-bold">Tagihan sudah kedaluwarsa</p>
+          <p className="mt-1 text-sm text-redup">Belum ada pembayaran masuk. Buat tagihan baru kalau mau lanjut beli.</p>
+          <button onClick={batal} className="mt-3 w-full rounded-xl bg-nabawi py-3 font-bold text-white">Buat tagihan baru</button>
+        </>
+      ) : (
+        <>
+          <p className="font-bold">Menunggu pembayaran…</p>
+          <p className="mt-1 text-sm text-redup">Selesaikan pembayaran {HARGA} di halaman BorderPay. Begitu lunas, kunci lisensi muncul di sini dan langsung aktif.</p>
+          {err && <p role="alert" className="mt-2 text-sm text-bata">{err}</p>}
+          {pesanan.pay_url && <a href={pesanan.pay_url} className="mt-3 block w-full rounded-xl bg-nabawi py-3 text-center font-bold text-white">Buka halaman pembayaran</a>}
+          <button onClick={batal} className="mt-2 w-full py-2 text-sm font-semibold text-redup">Batalkan</button>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Isi nama & WhatsApp, lalu diarahkan ke halaman bayar BorderPay (QRIS, VA, e-wallet). */
+function FormBeli({ onTutup }: { onTutup: () => void }) {
+  const [nama, setNama] = useState('')
+  const [wa, setWa] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const bayar = async () => {
+    setBusy(true); setErr('')
+    try {
+      const r = await fetch(`${API}/beli`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama, wa }) })
+      const j = await r.json().catch(() => ({}))
+      if (r.status === 503 && LINK_BELI) { location.href = LINK_BELI; return }
+      if (!r.ok) throw new Error(j.error ?? 'Tagihan belum bisa dibuat. Coba lagi.')
+      localStorage.setItem(K_PESANAN, JSON.stringify(j))
+      location.href = j.pay_url
+    } catch (e) { setErr((e as Error).message === 'Failed to fetch' ? 'Tidak ada internet. Periksa koneksi lalu coba lagi.' : (e as Error).message); setBusy(false) }
+  }
+  const input = 'mt-1 w-full rounded-xl border-0 bg-white px-3.5 py-3 text-tinta placeholder:text-redup/60'
+  return (
+    <div className="relative mt-4 space-y-3 rounded-xl bg-white/12 p-3.5">
+      <label className="block text-sm font-semibold">Nama<input className={input} value={nama} onChange={(e) => setNama(e.target.value)} placeholder="Nama lengkap" autoComplete="name" /></label>
+      <label className="block text-sm font-semibold">Nomor WhatsApp<input className={input} value={wa} onChange={(e) => setWa(e.target.value)} placeholder="0812 3456 7890" inputMode="tel" autoComplete="tel" /></label>
+      <p className="text-xs text-white/80">Untuk kirim ulang kunci kalau kamu butuh bantuan.</p>
+      {err && <p role="alert" className="rounded-lg bg-white px-3 py-2 text-sm text-bata">{err}</p>}
+      <button onClick={bayar} disabled={busy || !nama.trim() || wa.replace(/\D/g, '').length < 9} className="w-full rounded-xl bg-white py-3.5 font-bold text-nabawi disabled:opacity-60">{busy ? 'Membuat tagihan…' : `Bayar ${HARGA}`}</button>
+      <button onClick={onTutup} className="w-full py-1 text-sm font-semibold text-white/85">Batal</button>
+    </div>
+  )
+}
+
 function Aktivasi({ kembali }: { kembali: () => void }) {
+  const [pesanan, setPesanan] = useState<Pesanan | null>(bacaPesanan)
+  const [beli, setBeli] = useState(false)
   const [kunci, setKunci] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -203,6 +300,7 @@ function Aktivasi({ kembali }: { kembali: () => void }) {
       </button>
       <h1 className="mt-4 text-[1.9rem] leading-tight font-extrabold tracking-tight">Mulai perjalananmu</h1>
       <p className="mt-2 text-[0.98rem] leading-relaxed text-redup">Masukkan kunci lisensi untuk membuka Pejuang Umrah Mandiri.</p>
+      {pesanan && <MenungguBayar pesanan={pesanan} batal={() => { localStorage.removeItem(K_PESANAN); history.replaceState(null, '', location.pathname); setPesanan(null); setBeli(true) }} />}
 
       <section className="mt-5 rounded-2xl border border-garis bg-white p-4">
         <label className="text-sm font-semibold" htmlFor="kunci">Kunci lisensi</label>
@@ -234,12 +332,14 @@ function Aktivasi({ kembali }: { kembali: () => void }) {
             <li key={t} className="flex gap-2"><Centang className="text-[#FFE08A]" />{t}</li>
           ))}
         </ul>
-        {LINK_BELI ? (
+        {beli ? <FormBeli onTutup={() => setBeli(false)} /> : API ? (
+          <button onClick={() => setBeli(true)} className="relative mt-5 block w-full rounded-xl bg-white py-3.5 text-center font-bold text-nabawi">Beli sekarang</button>
+        ) : LINK_BELI ? (
           <a href={LINK_BELI} target="_blank" rel="noreferrer" className="relative mt-5 block w-full rounded-xl bg-white py-3.5 text-center font-bold text-nabawi">Beli sekarang</a>
         ) : (
           <p className="relative mt-5 rounded-xl bg-white/15 px-3 py-2.5 text-sm">Untuk membeli, hubungi tim Pejuang Umrah.</p>
         )}
-        <p className="relative mt-2 text-center text-xs text-white/75">Kunci dikirim lewat WhatsApp setelah pembayaran.</p>
+        <p className="relative mt-2 text-center text-xs text-white/75">Bayar pakai QRIS, transfer bank (VA), atau e-wallet. Kunci langsung muncul setelah lunas.</p>
       </section>
       {WA ? (
         <p className="mt-4 mb-6 text-center text-xs text-redup">Butuh bantuan? <a href={linkWa('Assalamualaikum, saya butuh bantuan soal lisensi Pejuang Umrah Mandiri.')} target="_blank" rel="noreferrer" className="underline">Chat tim Pejuang Umrah</a></p>

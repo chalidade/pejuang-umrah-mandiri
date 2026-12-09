@@ -31,8 +31,15 @@
 //   Admin: PUT /admin/konten {data, versiDasar} · POST /admin/foto (isi = file JPEG/PNG/WEBP)
 //          GET /admin/usulan · POST /admin/usulan/tandai {id, status: 'diterima'|'ditolak'}
 //
+// Pembelian lisensi lewat BorderPay (secret Worker: BORDERPAY_KEY = API key bp_live_/bp_test_, BORDERPAY_TOKEN = token webhook bpt_)
+//   POST /beli {nama, wa}               -> {ref, pay_url}   buat tagihan Rp HARGA_LISENSI
+//   GET  /beli/<ref>                    -> {status, kunci?} kunci lisensi muncul begitu lunas
+//   POST /borderpay/webhook             notifikasi BorderPay (cek header x-borderpay-token)
+//
 // Token = base64url(JSON payload) + "." + base64url(tanda tangan). Aplikasi memeriksanya tanpa internet.
 
+const HARGA_LISENSI = 79000 // rupiah; bisa diganti lewat variabel Worker HARGA_LISENSI
+const BP_API = 'https://borderpay.id/api/v1'
 const MAKS_HP = 2 // bawaan; tiap kunci bisa punya batas sendiri (kolom lisensi.maks)
 const BATAS_MAKS = 20
 const maksKunci = (lis) => (Number.isInteger(lis?.maks) && lis.maks > 0 ? lis.maks : MAKS_HP)
@@ -54,6 +61,7 @@ const MAKS_USULAN = 200_000 // karakter per usulan
 const MAKS_USULAN_ANTRE = 200
 const TIPE_FOTO = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 const SKEMA = [
+  `CREATE TABLE IF NOT EXISTS pesanan (ref TEXT PRIMARY KEY, nama TEXT NOT NULL, wa TEXT NOT NULL, harga INTEGER NOT NULL, status TEXT NOT NULL, kunci TEXT, pay_url TEXT, dibuat INTEGER NOT NULL, dibayar INTEGER)`,
   `CREATE TABLE IF NOT EXISTS konten (id INTEGER PRIMARY KEY, data TEXT NOT NULL, versi INTEGER NOT NULL, diubah INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS foto (nama TEXT PRIMARY KEY, tipe TEXT NOT NULL, isi TEXT NOT NULL, ukuran INTEGER NOT NULL, dibuat INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS usulan (id INTEGER PRIMARY KEY AUTOINCREMENT, isi TEXT NOT NULL, dari TEXT, dibuat INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'baru')`,
@@ -83,6 +91,43 @@ const validPerangkat = (s) => typeof s === 'string' && /^[\w-]{8,64}$/.test(s)
 function kunciBaru() {
   const b = crypto.getRandomValues(new Uint8Array(12))
   return formatKunci([...b].map((x) => HURUF[x % HURUF.length]).join(''))
+}
+
+/** Panggil API BorderPay dengan API key project (hanya di server). */
+async function borderpay(env, path, init = {}) {
+  const r = await fetch(`${env.BORDERPAY_API || BP_API}${path}`, { ...init, headers: { Authorization: `Bearer ${env.BORDERPAY_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json' } })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.message || j.error || `BorderPay menolak (kode ${r.status}).`)
+  return j
+}
+
+/** Pesanan lunas: buat kunci lisensi sekali saja (aman dipanggil berkali-kali dari webhook & cek status). */
+async function selesaikanPesanan(env, ref) {
+  // kunci baris dulu supaya dua permintaan bersamaan tidak membuat dua lisensi
+  const klaim = await env.DB.prepare("UPDATE pesanan SET status = 'proses' WHERE ref = ? AND kunci IS NULL AND status != 'proses'").bind(ref).run()
+  if (!klaim.meta.changes) return env.DB.prepare('SELECT * FROM pesanan WHERE ref = ?').bind(ref).first()
+  const ps = await env.DB.prepare('SELECT * FROM pesanan WHERE ref = ?').bind(ref).first()
+  let kunci = kunciBaru()
+  while (await env.DB.prepare('SELECT 1 FROM lisensi WHERE kunci = ?').bind(kunci).first()) kunci = kunciBaru()
+  const now = Date.now()
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO lisensi (kunci, nama, kontak, catatan, dibuat, maks) VALUES (?, ?, ?, ?, ?, ?)').bind(kunci, ps.nama, ps.wa, `BorderPay ${ref}`, now, MAKS_HP),
+    env.DB.prepare("UPDATE pesanan SET status = 'paid', kunci = ?, dibayar = ? WHERE ref = ?").bind(kunci, now, ref),
+  ])
+  return { ...ps, status: 'paid', kunci, dibayar: now }
+}
+
+/** Tanya BorderPay langsung (sumber kebenaran), lalu selesaikan kalau sudah lunas. */
+async function cekPesanan(env, ref) {
+  const ps = await env.DB.prepare('SELECT * FROM pesanan WHERE ref = ?').bind(ref).first()
+  if (!ps || ps.kunci || !env.BORDERPAY_KEY) return ps
+  const st = await borderpay(env, `/payments/${encodeURIComponent(ref)}`).catch(() => null)
+  if (st?.status === 'paid' && Number(st.order_amount ?? ps.harga) >= ps.harga) return selesaikanPesanan(env, ref)
+  if (st?.status && st.status !== ps.status && ps.status !== 'proses') {
+    await env.DB.prepare('UPDATE pesanan SET status = ? WHERE ref = ?').bind(String(st.status), ref).run()
+    return { ...ps, status: st.status }
+  }
+  return ps
 }
 
 function cors(req) {
@@ -399,6 +444,44 @@ export default {
         if (n >= MAKS_USULAN_ANTRE) return gagal(req, 'Antrean usulan sedang penuh. Coba lagi nanti.', 429)
         await env.DB.prepare('INSERT INTO usulan (isi, dari, dibuat) VALUES (?, ?, ?)').bind(isi, String(b.dari ?? '').trim().slice(0, 60) || null, Date.now()).run()
         return json(req, { ok: true }, 201)
+      }
+
+      if (p === '/beli' && req.method === 'POST') {
+        if (!env.BORDERPAY_KEY) return gagal(req, 'Pembayaran online belum aktif.', 503)
+        const b = await baca(req)
+        const nama = String(b.nama ?? '').trim().slice(0, 80)
+        let wa = String(b.wa ?? '').replace(/\D/g, '')
+        if (wa.startsWith('0')) wa = '62' + wa.slice(1)
+        if (!nama) return gagal(req, 'Isi namamu dulu.', 400)
+        if (!/^62\d{8,13}$/.test(wa)) return gagal(req, 'Nomor WhatsApp belum benar. Contoh: 0812 3456 7890.', 400)
+        const harga = Math.round(Number(env.HARGA_LISENSI) || HARGA_LISENSI)
+        // tagihan yang masih berjalan untuk nomor yang sama dipakai ulang (tidak dobel tagihan)
+        const lama = await env.DB.prepare("SELECT ref, pay_url FROM pesanan WHERE wa = ? AND status = 'pending' AND dibuat > ? ORDER BY dibuat DESC").bind(wa, Date.now() - 50 * 60_000).first()
+        if (lama?.pay_url) return json(req, { ref: lama.ref, pay_url: lama.pay_url })
+        const ref = `PUM-${Date.now().toString(36)}-${b64u(crypto.getRandomValues(new Uint8Array(9))).replace(/[^A-Za-z0-9]/g, 'x')}`
+        const asal = ASAL.includes(req.headers.get('Origin') ?? '') && req.headers.get('Origin')?.startsWith('https://') ? req.headers.get('Origin') : ASAL[0]
+        let bayar
+        try {
+          bayar = await borderpay(env, '/payments', { method: 'POST', body: JSON.stringify({ amount: harga, reference_id: ref, return_url: `${asal}/?bayar=${ref}` }) })
+        } catch (e) { return gagal(req, `Tagihan belum bisa dibuat: ${e.message}`, 502) }
+        await env.DB.prepare("INSERT INTO pesanan (ref, nama, wa, harga, status, pay_url, dibuat) VALUES (?, ?, ?, ?, 'pending', ?, ?)").bind(ref, nama, wa, harga, bayar.pay_url, Date.now()).run()
+        return json(req, { ref, pay_url: bayar.pay_url }, 201)
+      }
+
+      if (p.startsWith('/beli/') && req.method === 'GET') {
+        const ps = await cekPesanan(env, p.slice(6))
+        if (!ps) return gagal(req, 'Pesanan tidak ditemukan.', 404)
+        return json(req, { status: ps.kunci ? 'paid' : ps.status, kunci: ps.kunci ?? null })
+      }
+
+      if (p === '/borderpay/webhook' && req.method === 'POST') {
+        if (!env.BORDERPAY_TOKEN || req.headers.get('x-borderpay-token') !== env.BORDERPAY_TOKEN) return new Response('token salah', { status: 401 })
+        const b = await req.json().catch(() => ({}))
+        const ref = b?.data?.reference_id
+        // status dikonfirmasi ulang ke API BorderPay, bukan hanya percaya isi webhook
+        if (ref && b?.data?.status === 'paid') await cekPesanan(env, ref)
+        else if (ref && b?.data?.status) await env.DB.prepare("UPDATE pesanan SET status = ? WHERE ref = ? AND kunci IS NULL AND status != 'proses'").bind(String(b.data.status), ref).run()
+        return new Response('ok')
       }
 
       if (p === '/akun/masuk' && req.method === 'POST') {
