@@ -12,7 +12,7 @@ const TOTAL_STEPS = 3 // nama, rencana, tabungan (layar sambutan & selesai tidak
 // Estimasi versi hemat 9 hari dari pos biaya bawaan, sama dengan tab Estimasi
 const estimate = (days: number) => defaultCostRows().reduce((a, c) => a + costTotal(c.kind, c.hemat, days), 0)
 
-function Skyline({ className = '' }: { className?: string }) {
+export function Skyline({ className = '' }: { className?: string }) {
   return (
     <svg className={`pointer-events-none absolute bottom-0 left-0 w-full ${className}`} viewBox="0 0 350 78" preserveAspectRatio="xMidYMax slice" fill="#fff" fillOpacity=".16" aria-hidden>
       <rect y="60" width="350" height="18" />
@@ -24,7 +24,7 @@ function Skyline({ className = '' }: { className?: string }) {
   )
 }
 
-function Arrow() {
+export function Arrow() {
   return (
     <svg width="36" height="26" viewBox="0 0 36 26" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 4c12-2 22 4 26 17" />
@@ -41,10 +41,11 @@ function Centang() {
   )
 }
 
-export default function Onboarding({ initial }: { initial: Trip | null }) {
+export default function Onboarding({ initial, tanpaSambutan = false }: { initial: Trip | null; tanpaSambutan?: boolean }) {
   const base = initial ?? DEFAULT_TRIP
-  const [step, setStep] = useState(0)
-  const [pilih, setPilih] = useState(false)
+  // setelah gerbang lisensi, layar sambutan dilewati: langsung pilih penyimpanan (atau isi nama)
+  const [step, setStep] = useState(tanpaSambutan && !AKUN_AKTIF ? 1 : 0)
+  const [pilih, setPilih] = useState(tanpaSambutan && AKUN_AKTIF)
   const akun = useAkun().akun
   useWarnaBar(step === 0 || step === 4 ? '#1857F0' : '#FFFFFF')
   const [name, setName] = useState(base.nickname ?? '')

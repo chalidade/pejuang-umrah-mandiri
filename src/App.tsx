@@ -19,6 +19,8 @@ import { useTripRow } from './lib/hooks'
 import { mulaiOtomatis } from './lib/akun'
 import { mulaiOtomatisGrup } from './lib/grup'
 import Aktivitas from './pages/Aktivitas'
+import Gerbang from './pages/Gerbang'
+import { useLisensi } from './lib/lisensi'
 import { segarkanKonten } from './data/konten'
 
 mulaiOtomatis()
@@ -29,10 +31,16 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 export default function App() {
   const trip = useTripRow()
+  const lisensi = useLisensi()
   if (trip === undefined) return null
-  // halaman tim konten bisa dibuka langsung tanpa melewati perkenalan
+  // halaman tim konten bisa dibuka langsung tanpa melewati perkenalan dan tanpa lisensi
   const kelola = /\/(kelola|admin-lisensi|privasi)\/?$/.test(window.location.pathname)
-  if (!trip?.onboarded && !kelola) return <Onboarding initial={trip} />
+  // aplikasi full premium: tanpa lisensi aktif, yang tampil hanya gerbang (penjelasan + aktivasi/beli)
+  if (lisensi.aktif && !kelola) {
+    if (lisensi.status === 'memeriksa') return null
+    if (lisensi.status === 'gratis') return <Gerbang />
+  }
+  if (!trip?.onboarded && !kelola) return <Onboarding initial={trip} tanpaSambutan={lisensi.aktif} />
 
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>

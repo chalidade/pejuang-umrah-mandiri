@@ -44,6 +44,9 @@ const MAKS_ANGGOTA = 6
 const MAKS_KIRIM = 300
 const MAKS_REKAMAN = 20_000 // karakter per catatan
 const TABEL_GRUP = ['trip', 'steps', 'checklist', 'expenses', 'deposits', 'costs', 'categories', 'catatan']
+// isi awal Panduan (yang dulu dikelola lewat GitHub): dimasukkan ke D1 saat /konten pertama kali diminta
+import kontenAwal from '../../src/data/konten.json'
+
 const MAKS_CADANGAN = 1_000_000 // karakter
 const MAKS_KONTEN = 1_500_000 // karakter JSON konten Panduan
 const MAKS_FOTO = 1_200_000 // byte per foto (aplikasi mengecilkan dulu ke 1600 px)
@@ -368,7 +371,12 @@ export default {
       }
 
       if (p === '/konten' && req.method === 'GET') {
-        const r = await env.DB.prepare('SELECT data, versi FROM konten WHERE id = 1').first()
+        let r = await env.DB.prepare('SELECT data, versi FROM konten WHERE id = 1').first()
+        if (!r) {
+          // migrasi sekali: konten dari repo GitHub jadi versi 1 di D1
+          await env.DB.prepare('INSERT OR IGNORE INTO konten (id, data, versi, diubah) VALUES (1, ?, 1, ?)').bind(JSON.stringify(kontenAwal), Date.now()).run()
+          r = await env.DB.prepare('SELECT data, versi FROM konten WHERE id = 1').first()
+        }
         return new Response(JSON.stringify({ data: r ? JSON.parse(r.data) : null, versi: r?.versi ?? 0 }), {
           headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ...cors(req) },
         })
