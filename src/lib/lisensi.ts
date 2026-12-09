@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 const API = (import.meta.env.VITE_LISENSI_API ?? '').replace(/\/+$/, '')
 const PUB_BUILD = import.meta.env.VITE_LISENSI_PUBKEY ?? ''
 export const LISENSI_AKTIF = !!API
-export const BELI_URL = import.meta.env.VITE_LISENSI_BELI ?? ''
+export const BELI_URL: string = import.meta.env.VITE_LISENSI_BELI || 'https://borderpay.id/'
 export const ADMIN_API = API
 
 /** Batas versi gratis. */

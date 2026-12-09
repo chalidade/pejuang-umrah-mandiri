@@ -6,7 +6,7 @@ import { TombolGoogle } from '../components/Akun'
 import { AKUN_AKTIF } from '../lib/akun'
 import { BELI_URL, aktivasi, kunciLisensi } from '../lib/lisensi'
 
-const HARGA: string = import.meta.env.VITE_LISENSI_HARGA ?? ''
+const HARGA: string = import.meta.env.VITE_LISENSI_HARGA || 'Rp 79.000'
 const WA: string = (import.meta.env.VITE_LISENSI_WA ?? '').replace(/\D/g, '').replace(/^0/, '62')
 const linkWa = (teks: string) => `https://wa.me/${WA}?text=${encodeURIComponent(teks)}`
 const LINK_BELI = BELI_URL || (WA ? linkWa('Assalamualaikum, saya mau beli lisensi Pejuang Umrah Mandiri.') : '')
